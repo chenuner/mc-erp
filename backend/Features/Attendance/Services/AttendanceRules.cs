@@ -8,11 +8,17 @@ namespace MC.Erp.Features.Attendance.Services;
 /// </summary>
 public static class AttendanceRules
 {
-    /// <summary>OT 時薪倍率：時薪 × 1.5。</summary>
+    /// <summary>OT 時薪倍率：時薪 × 1.5（正式公式用，見 <see cref="OvertimeRateByDailyWage"/>）。</summary>
     public const decimal OvertimeRatio = 1.5m;
 
     /// <summary>一天工時，用來把日薪換成時薪。</summary>
     public const decimal HoursPerDay = 8m;
+
+    /// <summary>
+    /// OT 時薪：目前先固定每小時 HK$10（維護者 2026-11-28 定），不看日薪。
+    /// 要改回「日薪 ÷ 8 × 1.5」時，把 <see cref="ApplyPayroll"/> 的乘數換成 <see cref="OvertimeRateByDailyWage"/>。
+    /// </summary>
+    public const decimal OvertimeRatePerHour = 10m;
 
     /// <summary>每一個總工數的 MPF 供款，僱主和僱員各一份。</summary>
     public const decimal MpfPerWorkDay = 50m;
@@ -79,14 +85,17 @@ public static class AttendanceRules
     public static decimal WorkDaysOf(IEnumerable<AttendanceRecord> records) =>
         records.Count(record => !record.IsLaborLeave);
 
-    /// <summary>OT 時薪＝日薪 ÷ 8 × 1.5（日薪 900 → 168.75）。</summary>
-    public static decimal OvertimeRateOf(decimal dailyWage) =>
+    /// <summary>
+    /// 正式 OT 時薪＝日薪 ÷ 8 × 1.5（日薪 900 → 168.75）。
+    /// 目前計薪固定用 <see cref="OvertimeRatePerHour"/>，這個公式留給日後切換，Checks 會驗它保持正確。
+    /// </summary>
+    public static decimal OvertimeRateByDailyWage(decimal dailyWage) =>
         Money(dailyWage / HoursPerDay * OvertimeRatio);
 
     /// <summary>
     /// 按打卡明細重算薪酬表的計算欄位：工數、總工數、O.T.、MPF、實付人工、總數。
     /// 勞工假不在考勤卡上，所以不覆寫，用薪酬表原有的值；Remark 也保持不變。
-    /// 公式：總工數 = 工數 + 勞工假；OT 金額 = O.T. 小時 × OT 時薪；
+    /// 公式：總工數 = 工數 + 勞工假；OT 金額 = O.T. 小時 × 10（暫時，見 <see cref="OvertimeRatePerHour"/>）；
     /// MPF = 總工數 × 50（僱主、僱員各一份）；
     /// 實付人工 = 日薪 × 總工數 − MPF（僱員）+ OT 金額；
     /// 總數 = MPF（僱主）+ MPF（僱員）+ 實付人工。
@@ -97,7 +106,7 @@ public static class AttendanceRules
         summary.WorkDays = workDays;
         summary.TotalWorkDays = workDays + summary.LaborLeaveDays;
         summary.OvertimeHours = Money(overtimeHours);
-        summary.OvertimeAmount = Money(summary.OvertimeHours * OvertimeRateOf(summary.DailyWage));
+        summary.OvertimeAmount = Money(summary.OvertimeHours * OvertimeRatePerHour);
         summary.MpfEmployer = Money(summary.TotalWorkDays * MpfPerWorkDay);
         summary.MpfEmployee = summary.MpfEmployer;
         summary.ActualPay = Money(summary.DailyWage * summary.TotalWorkDays - summary.MpfEmployee + summary.OvertimeAmount);
