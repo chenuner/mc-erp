@@ -4,7 +4,7 @@ import { ElLoading, ElMessage, ElMessageBox, type FormInstance, type FormRules }
 import AppIcon from '@/components/AppIcon.vue'
 import { useAuthStore } from '@/stores/auth'
 import {
-  confirmCardScan, createWorker, deleteCardScan, deleteWorker, getCardScan, listCardScans,
+  confirmCardScan, createWorker, deleteCardScan, deletePunches, deleteWorker, getCardScan, listCardScans,
   listAttendanceSites, listPayroll, listPunches, listWorkerPositions, listWorkers, scanAttendanceCard, syncCardScan, updateCardScan,
   updatePayroll, updatePunch, updateWorker,
   type AttendanceCardScanDto, type AttendanceCardScanSummaryDto, type AttendanceRow, type PayrollDto,
@@ -49,6 +49,9 @@ const total = ref(0)
 const loading = ref(false)
 const payroll = ref<PayrollDto[]>([])
 const punches = ref<PunchDto[]>([])
+/** 打卡明細的勾選結果；批量刪除用。換頁/重新查詢後由 el-table 重新發事件清空。 */
+const selectedPunches = ref<PunchDto[]>([])
+const deletingPunches = ref(false)
 const cards = ref<AttendanceCardScanSummaryDto[]>([])
 /** 合計按整份篩選結果算，跟當前頁無關；後端回傳，不由前端對本頁加總。 */
 const payrollTotals = ref<PayrollTotals | null>(null)
@@ -243,6 +246,30 @@ function editPunch(row: PunchDto) {
     siteDictId: row.siteDictId, positionDictId: row.positionDictId ?? '', remark: row.remark ?? '',
   })
   punchDialog.value = true
+}
+
+/** 批量刪打卡明細：硬刪除，刪完後端會重算受影響員工該月薪酬（該月刪光就連薪酬行一起清掉）。 */
+async function removeSelectedPunches() {
+  const rows = selectedPunches.value
+  if (!rows.length || deletingPunches.value) return
+  const preview = rows.slice(0, 3).map(row => `${row.name} ${localTime(row.clockInTime)}`).join('、')
+  try {
+    await ElMessageBox.confirm(
+      `確定刪除 ${rows.length} 筆打卡明細？${preview}${rows.length > 3 ? ' 等' : ''}。` +
+      '刪除後會立即重算該員工該月薪酬，且不能復原。',
+      '刪除打卡明細', { type: 'warning', confirmButtonText: '刪除', cancelButtonText: '取消' })
+  } catch {
+    return
+  }
+  deletingPunches.value = true
+  try {
+    const result = await deletePunches(rows.map(row => row.id))
+    const missing = result.missing.length ? `，${result.missing.length} 筆已被他人刪除` : ''
+    ElMessage.success(`已刪除 ${result.deleted} 筆打卡明細${missing}，重算 ${result.payrollRows} 行薪酬`)
+    selectedPunches.value = []
+    await fetchRows()
+  } catch {
+  } finally { deletingPunches.value = false }
 }
 
 async function savePayroll() {
@@ -928,6 +955,14 @@ const percent = (field: OcrField<unknown>) => field.confidence == null ? '—' :
       </el-tooltip>
     </form>
 
+    <div v-if="activeTab === 'punches' && isAdmin" class="punch-toolbar">
+      <el-button type="danger" plain :disabled="!selectedPunches.length || deletingPunches" :loading="deletingPunches"
+        @click="removeSelectedPunches">
+        刪除所選<template v-if="selectedPunches.length">（{{ selectedPunches.length }}）</template>
+      </el-button>
+      <span class="punch-toolbar-hint">硬刪除，不能復原；刪完立即重算該員工該月薪酬</span>
+    </div>
+
     <div class="table-region">
       <el-table v-if="activeTab === 'payroll'" v-loading="loading" :data="payroll" stripe row-key="id" max-height="600"
         class="mc-table-summary" :show-summary="payroll.length > 0" :summary-method="payrollSummary">
@@ -960,7 +995,9 @@ const percent = (field: OcrField<unknown>) => field.confidence == null ? '—' :
         <template #empty><el-empty description="該月份暫無薪酬資料" :image-size="72" /></template>
       </el-table>
 
-      <el-table v-else-if="activeTab === 'punches'" v-loading="loading" :data="punches" stripe row-key="id" max-height="600">
+      <el-table v-else-if="activeTab === 'punches'" v-loading="loading" :data="punches" stripe row-key="id" max-height="600"
+        @selection-change="selectedPunches = $event">
+        <el-table-column v-if="isAdmin" type="selection" width="46" fixed="left" />
         <el-table-column prop="name" label="姓名" width="110" fixed show-overflow-tooltip />
         <el-table-column prop="employeeId" label="工號" width="125" />
         <el-table-column label="職位分類" width="120" show-overflow-tooltip>
@@ -1299,6 +1336,8 @@ const percent = (field: OcrField<unknown>) => field.confidence == null ? '—' :
 .card-sync-note { font-size: 12px; color: var(--el-color-warning); }
 .card-note { margin: 8px 0; font-size: 12px; line-height: 1.6; color: var(--el-text-color-secondary); }
 .punch-warning { color: var(--el-color-warning); font-weight: 600; cursor: help; }
+.punch-toolbar { display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; }
+.punch-toolbar-hint { font-size: 12px; color: var(--el-text-color-secondary); }
 .card-note-label { color: var(--el-color-warning); }
 .card-checked { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .card-checked .card-note { margin: 0; }

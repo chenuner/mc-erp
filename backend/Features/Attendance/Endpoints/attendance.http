@@ -142,3 +142,12 @@ Content-Type: application/json
 ### 刪除員工（軟刪除；停用請改用 PUT workers/{id} 帶 isActive=false）
 DELETE {{baseUrl}}/api/attendance/workers/{{workerId}}
 Authorization: Bearer {{token}}
+
+### 批量刪打卡明細（硬刪除；刪完立即重算受影響員工該月薪酬，該月刪光連薪酬行一併清掉）
+POST {{baseUrl}}/api/attendance/punches/batch-delete
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "ids": ["{{punchId}}", "{{punchId2}}"]
+}

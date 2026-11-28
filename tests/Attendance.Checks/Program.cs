@@ -313,17 +313,19 @@ Check(importedOut.AddHours(8).Date == importedPunch.ClockInTime.AddHours(8).Date
     "An imported card punch is not silently moved to the next day");
 
 // --- 打卡明細 → 薪酬表 ---
-Check(AttendanceRules.OvertimeRatePerHour == 10m, "Overtime is a flat 10 per hour for now");
-Check(AttendanceRules.OvertimeRateByDailyWage(900m) == 168.75m,
-    "The formal overtime rate (daily wage / 8 * 1.5) stays correct for when the flat rate is dropped");
+Check(AttendanceRules.OvertimeRateOf(900m) == 168.75m, "Overtime rate is daily wage / 8 * 1.5");
 var payroll = new MonthlyWorkSummary { Year = 2026, Month = 10, LaborLeaveDays = 1m, Remark = "人工備註" };
 AttendanceRules.ApplyPayroll(payroll, 900m, 22, 6.5m);
 Check(payroll is { WorkDays: 22m, TotalWorkDays: 23m, OvertimeHours: 6.5m, DailyWage: 900m },
     "Work days, total work days (with labour leave kept), overtime hours and daily wage are filled in");
-Check(payroll.OvertimeAmount == 65m, "Overtime amount is hours * 10 for now, rounded to 2 decimals");
+Check(payroll.OvertimeAmount == 1096.88m, "Overtime amount is hours * overtime rate, rounded to 2 decimals");
+// OT 時薪不先舍入：日薪 1,850 → 346.875/小時，3 小時 = 1,040.625 → 1,040.62（先舍成 346.88 會變 1,040.64）。
+var otNoPreRound = new MonthlyWorkSummary { Year = 2026, Month = 10 };
+AttendanceRules.ApplyPayroll(otNoPreRound, 1850m, 1, 3m);
+Check(otNoPreRound.OvertimeAmount == 1040.62m, "Overtime rate is not pre-rounded before multiplying the hours");
 Check(payroll is { MpfEmployer: 1150m, MpfEmployee: 1150m }, "MPF is 50 per total work day on both sides");
-Check(payroll.ActualPay == 19615m, "Actual pay is daily wage * total work days - employee MPF + overtime");
-Check(payroll.TotalAmount == 21915m, "Total is employer MPF + employee MPF + actual pay");
+Check(payroll.ActualPay == 20646.88m, "Actual pay is daily wage * total work days - employee MPF + overtime");
+Check(payroll.TotalAmount == 22946.88m, "Total is employer MPF + employee MPF + actual pay");
 // 金額用銀行家舍入（中間值進到偶數）：900.005 → 900.00，不是 900.01。
 // 同一個道理讓 OCR 出來的金額和薪酬表的金額口徑一致，避免 0.01 的對不上。
 var bankerPayroll = new MonthlyWorkSummary { Year = 2026, Month = 10 };

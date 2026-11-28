@@ -20,6 +20,7 @@
 | Attendance | 員工（工人）管理：新增、編輯（姓名／工號／職位分類／日薪／在職，職位分類可選）、停用、刪除（軟刪除）；薪酬表與打卡明細的姓名篩選是員工下拉；職位分類在系統字典 `AttendancePosition` 維護，SeedData 只預置「樓面員工」，不回填現有員工 | ✅ 可用（僅 Admin，入口在考勤薪酬頁） | `AttendanceServices` / `DELETE /api/attendance/workers/{id}` |
 | Attendance | 地盤：和會計票據共用系統字典 `AccountingSiteCategory`（「系統字典 → 地盤分類」維護，不再有獨立地盤表或 `/attendance/sites` 端點）；地盤可分層（牛房 → 一樓 / 二樓），下拉用樹形結構（`DictTreeSelect`），選中後顯示「牛房 / 一樓」；上級停用時下級一併不可選（歷史資料照舊）；考勤卡同步時從這裡選地盤，停用不出現在下拉，已被打卡明細或票據引用時不能刪除 | ✅ 可用（字典頁，僅 Admin） | `SysDictService` / `POST /api/system/dicts` |
 | Attendance | 計薪（工數、MPF、OT、實付人工） | ✅ 由考勤卡同步或改打卡明細時按 `AttendanceRules` 重算「一個員工一個月的一個職位×地盤組合」；未做全月一鍵重算、沒有定時任務 | `AttendanceTableService.RecomputePayrollAsync` |
+| Attendance | 批量刪打卡明細（**硬刪除**，一次最多 200 筆，僅 Admin）：刪完立即重算受影響員工該月薪酬；某員工該月一筆不剩時，薪酬表該月的行也一併刪掉（沒有明細就沒有工數） | ✅ 可用 | `POST /api/attendance/punches/batch-delete` |
 | Attendance | 外部打卡 API 同步 | ❌ 未實現 | — |
 | Attendance | 考勤卡照片掃描（prebuilt-layout → 逐行打卡並落庫，每欄帶置信度；手寫年月姓名不計入複核，可雙擊人工修正；兩步流程：先「標記為已核對」，成功後才出現「同步」，按「同步」導入打卡明細並重算該員工該月薪酬；未核對不能同步，改過內容要重新按「標記為已核對」） | ✅ 可用（與票據共用 Azure 憑據，需配置才啟用） | `POST /api/attendance/scan`、`GET /api/attendance/scans`、`PUT /api/attendance/scans/{id}`、`POST /api/attendance/scans/{id}/confirm`、`POST /api/attendance/scans/{id}/sync` |
 | Accounting | 手動新增票據、上傳/補上原圖（**先裁剪再上傳**，已存原圖可重裁）、OCR 建議（每欄帶置信度，低於閾值提示人工複核）、刪除票據、ZIP 匯出（分類篩選**列表一律含下級**；提取圖片有「包含下級」開關，默認開；ZIP 文件夾用字典完整路徑） | ✅ 可用（OCR 需配置才啟用） | `ReceiptService` / `ImageCropDialog.vue` |

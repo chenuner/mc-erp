@@ -146,6 +146,18 @@ export async function updatePunch(id: string, payload: PunchFields): Promise<Pun
   return (await request.put(`/attendance/punches/${id}`, payload)) as PunchUpdateResult
 }
 
+/** 批量刪打卡明細的結果：deleted 是實際刪掉的筆數，payrollRows 是重算出來的薪酬行數，
+ * missing 是找不到（已被別人刪掉）的 id。刪到該月一筆不剩時，該月薪酬行也一併刪除。 */
+export interface DeletePunchesResult {
+  deleted: number
+  payrollRows: number
+  missing: string[]
+}
+
+export async function deletePunches(ids: string[]): Promise<DeletePunchesResult> {
+  return (await request.post('/attendance/punches/batch-delete', { ids })) as DeletePunchesResult
+}
+
 /** 考勤卡單日打卡；時間是 HH:mm，空白代表當日沒有該次打卡。 */
 export interface AttendanceRow {
   day: number

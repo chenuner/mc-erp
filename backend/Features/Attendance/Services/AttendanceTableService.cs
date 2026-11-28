@@ -106,7 +106,7 @@ public sealed class AttendanceTableService(ErpDbContext db, SysDictService dicts
     /// 勞工假不在考勤卡上，沿用該行原有的值；備註也保留。找不到對應組合的行整行刪掉。
     /// </summary>
     public async Task<List<MonthlyWorkSummary>> RecomputePayrollAsync(Guid workerId, int year, int month,
-        CancellationToken ct)
+        CancellationToken ct, bool removeWhenEmpty = false)
     {
         var worker = await db.Workers.AsNoTracking().FirstOrDefaultAsync(item => item.Id == workerId, ct)
             ?? throw new KeyNotFoundException("員工不存在");
@@ -120,8 +120,15 @@ public sealed class AttendanceTableService(ErpDbContext db, SysDictService dicts
         var existing = await db.MonthlyWorkSummaries
             .Where(summary => summary.WorkerId == workerId && summary.Year == year && summary.Month == month)
             .ToListAsync(ct);
-        // 整個月一筆明細都沒有：不動薪酬表，避免把人工維護的行清掉
-        if (records.Count == 0) return existing;
+        // 整個月一筆明細都沒有：預設不動薪酬表，避免把人工維護的行清掉；
+        // 但呼叫方明確要求（例如剛把明細刪光）就一併清掉，否則會留下「沒有明細卻有工數」的舊行。
+        if (records.Count == 0)
+        {
+            if (!removeWhenEmpty) return existing;
+            db.MonthlyWorkSummaries.RemoveRange(existing);
+            await db.SaveChangesAsync(ct);
+            return [];
+        }
 
         // 依（職位 × 地盤）找回舊行，保住人工填的勞工假和備註。
         // 這個組合的索引不是唯一的（歷史資料或併發重算都可能留下重複行），
@@ -158,6 +165,30 @@ public sealed class AttendanceTableService(ErpDbContext db, SysDictService dicts
         db.MonthlyWorkSummaries.RemoveRange(reusable.Values.Concat(duplicates));
         await db.SaveChangesAsync(ct);
         return rows;
+    }
+
+    /// <summary>
+    /// 批量硬刪打卡明細，並重算受影響員工該月的薪酬。刪到該月一筆不剩時，薪酬表該月的行也一併刪除
+    /// （沒有明細就沒有工數，留著舊行會被誤當成還有工）。找不到的 id 直接忽略，回報在 Missing 裡。
+    /// </summary>
+    public async Task<(int Deleted, int PayrollRows, List<Guid> Missing)> DeletePunchesAsync(
+        IReadOnlyList<Guid> ids, CancellationToken ct)
+    {
+        var records = await db.AttendanceRecords.Where(record => ids.Contains(record.Id)).ToListAsync(ct);
+        var missing = ids.Except(records.Select(record => record.Id)).ToList();
+        if (records.Count == 0) return (0, 0, missing);
+
+        var affected = records
+            .Select(record => (record.WorkerId, Month: AttendanceRules.HongKongMonth(record.ClockInTime)))
+            .Distinct()
+            .ToList();
+        db.AttendanceRecords.RemoveRange(records);
+        await db.SaveChangesAsync(ct);
+
+        var rows = new List<MonthlyWorkSummary>();
+        foreach (var (workerId, month) in affected)
+            rows.AddRange(await RecomputePayrollAsync(workerId, month.Year, month.Month, ct, removeWhenEmpty: true));
+        return (records.Count, rows.Count, missing);
     }
 
     /// <summary>
