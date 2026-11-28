@@ -16,6 +16,7 @@ public static class AttendanceTableEndpoints
         group.MapGet("/punches", GetPunchesAsync).RequireAuthorization();
         group.MapPut("/payroll/{id:guid}", UpdatePayrollAsync).RequireAuthorization("admin");
         group.MapPut("/punches/{id:guid}", UpdatePunchAsync).RequireAuthorization("admin");
+        group.MapPost("/punches/batch-delete", DeletePunchesAsync).RequireAuthorization("admin");
     }
 
     private static bool ValidQuery(int year, int month, int page, int pageSize)
@@ -126,6 +127,18 @@ public static class AttendanceTableEndpoints
         var recomputed = await svc.RecomputeAfterPunchEditAsync(row.WorkerId, before, PunchPayrollState.Of(row), ct);
         return TypedResults.Ok(new PunchUpdateResultDto(PunchDto.From(row), recomputed.Count, warnings));
     }
+
+    /// <summary>
+    /// 批量刪除打卡明細（硬刪除，不進軟刪除回收）。刪完立刻重算受影響員工該月的薪酬；
+    /// 某員工該月一條明細都不剩時，薪酬表該月的行也一併刪掉。
+    /// </summary>
+    private static async Task<Results<Ok<DeletePunchesResultDto>, ValidationProblem>> DeletePunchesAsync(
+        DeletePunchesRequest request, AttendanceTableService svc, CancellationToken ct)
+    {
+        var ids = request.Ids.Distinct().ToArray();
+        var (deleted, payrollRows, missing) = await svc.DeletePunchesAsync(ids, ct);
+        return TypedResults.Ok(new DeletePunchesResultDto(deleted, payrollRows, missing));
+    }
 }
 
 /// <summary>員工薪酬表的一行。薪資按「員工 × 職位 × 地盤」分組，所以同一人同一月可能有多行。</summary>
@@ -155,6 +168,17 @@ public sealed record PunchDto(Guid Id, Guid WorkerId, string Name, string? Emplo
 /// <summary>修改打卡明細的結果；PayrollRows 是這次重算出來的薪酬行數，0 表示沒有涉及計薪的改動。
 /// Warnings 是保存成功但需要提醒使用者的資料異常（例如下班早於上班），不影響保存。</summary>
 public sealed record PunchUpdateResultDto(PunchDto Punch, int PayrollRows, IReadOnlyList<string> Warnings);
+
+/// <summary>批量刪除打卡明細；一次最多 200 筆（超過是誤操作或腳本失控）。</summary>
+public sealed record DeletePunchesRequest
+{
+    [Required, MinLength(1, ErrorMessage = "請選擇要刪除的打卡明細。")]
+    [MaxLength(200, ErrorMessage = "一次最多刪除 200 筆打卡明細。")]
+    public required Guid[] Ids { get; init; }
+}
+
+/// <summary>刪除結果：Deleted 是實際刪掉的筆數，PayrollRows 是重算出來的薪酬行數，Missing 是找不到（已被別人刪掉）的 id。</summary>
+public sealed record DeletePunchesResultDto(int Deleted, int PayrollRows, IReadOnlyList<Guid> Missing);
 
 /// <summary>人工維護薪酬欄位，不觸發自動計算。</summary>
 public sealed record UpdatePayrollRequest
