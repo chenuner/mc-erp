@@ -298,7 +298,7 @@ const cardTimeColumns: { key: CardTimeKey; label: string }[] = [
 /** 可編輯的一列：值、識別置信度（人工改過就清空）和待複核欄位。 */
 interface CardRowDraft {
   day: number
-  values: Record<CardTimeKey, string>
+  values: Record<CardTimeKey, string | null>
   confidence: Record<CardTimeKey, number | null>
   review: string[]
 }
@@ -365,8 +365,8 @@ function draftRow(row: AttendanceRow): CardRowDraft {
   return {
     day: row.day,
     values: {
-      amIn: row.amIn.value ?? '', amOut: row.amOut.value ?? '', pmIn: row.pmIn.value ?? '',
-      pmOut: row.pmOut.value ?? '', otIn: row.otIn.value ?? '', otOut: row.otOut.value ?? '',
+      amIn: row.amIn.value ?? null, amOut: row.amOut.value ?? null, pmIn: row.pmIn.value ?? null,
+      pmOut: row.pmOut.value ?? null, otIn: row.otIn.value ?? null, otOut: row.otOut.value ?? null,
     },
     confidence: {
       amIn: row.amIn.confidence, amOut: row.amOut.confidence, pmIn: row.pmIn.confidence,
@@ -437,7 +437,8 @@ function commitTime(day: number, field: CardTimeKey, text: string) {
     ElMessage.warning('時間格式須為 HH:mm，例如 09:07')
     return
   }
-  const value = text.padStart(5, '0')
+  // 留空＝該次沒有打卡，寫 null（與 commitMeta 一致）；不能 padStart，否則空字串會變成 '00000'
+  const value = text === '' ? null : text.padStart(5, '0')
   // 值沒改就當沒編輯過，原本的識別置信度照舊
   if (value === row.values[field]) return
   row.values[field] = value

@@ -139,7 +139,7 @@ frontend/
 - 表命名：`{module_}table_name`（下劃線小寫），如 `identity_users`、`attendance_records`
 - 主鍵：`Guid` 類型，字段名 `id`
 - 審計字段：`created_at` / `updated_at`
-- 軟刪除：`is_deleted` + `deleted_at`（僅需要軟刪除的實體）
+- 軟刪除：`is_deleted` + `deleted_at`（僅需要軟刪除的實體）；軟刪除實體上的唯一索引必須帶過濾器 `.HasFilter("\"IsDeleted\" = false")`（現有 `identity_users.username`、`identity_roles.name`），否則「刪掉再建同名」會撞索引直接 500。新增唯一欄位時照此辦理。
 - **不建外鍵（死規定）**：資料庫一律不建 `FOREIGN KEY` 約束。EF 的導航屬性、`Include()` 聯表 SQL 由模型生成，不依賴資料庫約束；清表、刪資料不受約束順序限制。新增關聯時只加欄位 + `HasOne/HasMany`，若 migration 仍產生 FK，就在同一支 migration 用 `ALTER TABLE ... DROP CONSTRAINT IF EXISTS` 補掉；資料完整性由程式保證（寫入前先查存在）。
 
 ---
@@ -175,7 +175,7 @@ User ─┬─ UserRole ── Role ── RolePermission ── Permission
 ```
 
 - **User** — 用戶賬號，Argon2id 密碼哈希；種子 `admin` 帶 `IsProtected = true`（唯一的主管理員，不可刪除、不可停用、不可移除 Admin 角色）
-- **Role** — 角色（如：管理員、會計、地盤主管、普通員工）
+- **Role** — 角色（如：管理員、會計、地盤主管、普通員工）；`Admin` 是保留角色，不可改名、不可刪除（`RoleService` 直接拒絕），否則所有 `RequireRole("Admin")` 端點會永久 403、重啟也救不回（SeedData 見 Users 非空就 return）。角色名全局唯一，改名／新建都先查重。
 - **Permission** — 權限項（如：attendance.view, accounting.edit）
 - **UserRole** — 用戶-角色多對多
 - **RolePermission** — 角色-權限多對多

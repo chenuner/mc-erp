@@ -27,7 +27,9 @@ mc-erp/
 │       ├── accounting.md  # 收據、OCR、ZIP 提取
 │       ├── storage.md     # 文件、MD5 去重、下載
 │       └── system-dict.md # 字典層級、樹形下拉、分類篩選
-├── docs/archive/          # 歷史決策與未結項（已結案記錄）
+├── docs/                  # 審查記錄
+│   ├── review-2026-11-28.md # 全專案審查的欠賬（P0–P3、修復批次）
+│   └── archive/           # 歷史決策與未結項（已結案記錄）
 ├── backend/               # ASP.NET Core 後端
 │   ├── Common/            # 公共基礎設施
 │   ├── Features/          # 業務模組
@@ -53,7 +55,7 @@ mc-erp/
 ├── scripts/               # 本地驗證腳本
 │   ├── check.ps1          # 一鍵 build + Checks + 前端建置
 │   └── clean.ps1          # 倉庫清理（默認只掃描，-Apply 才刪）
-├── docs/archive/          # 已結案的歷史記錄（不影響代碼）
+├── docs/review-2026-11-28.md # 全專案審查欠賬（P0–P3、修復批次）
 ├── docker-compose.yml     # 本地開發資料庫
 ├── docker-compose.prod.yml # 生產前端、後端及資料庫
 ├── global.json            # .NET SDK 版本
@@ -188,6 +190,16 @@ cd backend
 dotnet user-secrets set "AZURE_DOC_ENDPOINT" "https://<resource>.cognitiveservices.azure.com/"
 dotnet user-secrets set "AZURE_DOC_KEY" "<key>"
 ```
+
+本機 `dotnet run` **不需要**再配置 JWT 金鑰：`appsettings.Development.json` 已帶一把開發專用金鑰（公開在倉庫裡，只給本機用）。啟動時仍會校驗 `Jwt:SecretKey`（長度 ≥ 32、不能是 `CHANGE_ME` 佔位），生產必須用環境變數注入：
+
+```bash
+# 想用自己的本機金鑰（可選，會覆蓋 Development 的預設值）
+cd backend
+dotnet user-secrets set "Jwt:SecretKey" "<至少 32 字元的隨機字串>"
+```
+
+> 生產用 `Jwt__SecretKey` 環境變數（`docker-compose.prod.yml` 已強制要求 `JWT_SECRET`）。User Secrets 只在 `ASPNETCORE_ENVIRONMENT=Development` 時載入：直接跑 `bin/Release` 的 `MC.Erp.exe` 是 Production，讀不到 User Secrets 也讀不到 `appsettings.Development.json`，此時要設 `Jwt__SecretKey`，或先 `ASPNETCORE_ENVIRONMENT=Development`。沒金鑰時啟動會直接拋 `OptionsValidationException`（刻意如此，見 [JwtOptionsValidation.cs](backend/Common/Security/JwtOptionsValidation.cs)）。
 
 驗證識別映射與分類規則（不呼叫 Azure、不需要新增測試框架）：
 

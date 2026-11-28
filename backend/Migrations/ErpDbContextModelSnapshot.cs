@@ -443,7 +443,8 @@ namespace MC.Erp.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("Name")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false");
 
                     b.ToTable("identity_roles", (string)null);
                 });
@@ -513,7 +514,8 @@ namespace MC.Erp.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("Username")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false");
 
                     b.ToTable("identity_users", (string)null);
                 });

@@ -60,7 +60,8 @@ public sealed class ErpDbContext(DbContextOptions<ErpDbContext> options) : DbCon
         modelBuilder.Entity<User>(e =>
         {
             e.ToTable("identity_users");
-            e.HasIndex(u => u.Username).IsUnique();
+            // 軟刪後同名可以重用：唯一索引只約束未刪除的列，否則「刪掉 bob 再建 bob」會被索引擋成 500
+            e.HasIndex(u => u.Username).IsUnique().HasFilter("\"IsDeleted\" = false");
             e.Property(u => u.IsProtected).HasDefaultValue(false);
             e.HasQueryFilter(u => !u.IsDeleted);
             e.HasMany(u => u.UserRoles)
@@ -71,7 +72,7 @@ public sealed class ErpDbContext(DbContextOptions<ErpDbContext> options) : DbCon
         modelBuilder.Entity<Role>(e =>
         {
             e.ToTable("identity_roles");
-            e.HasIndex(r => r.Name).IsUnique();
+            e.HasIndex(r => r.Name).IsUnique().HasFilter("\"IsDeleted\" = false");
             e.HasQueryFilter(r => !r.IsDeleted);
             e.HasMany(r => r.UserRoles)
                 .WithOne(ur => ur.Role)

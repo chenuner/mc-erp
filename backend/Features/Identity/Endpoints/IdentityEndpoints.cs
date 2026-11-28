@@ -48,13 +48,14 @@ public static class IdentityEndpoints
     private static async Task<Ok<PagedResult<UserDto>>> ListUsersAsync(
         UserService svc, RoleService roles, int page = 1, int pageSize = 20, CancellationToken ct = default)
     {
-        var (items, total) = await svc.ListAsync(page, pageSize, ct);
+        var (currentPage, size) = Pagination.Normalize(page, pageSize);
+        var (items, total) = await svc.ListAsync(currentPage, size, ct);
         // 用戶列表要靠角色判斷「管理員帳號不可刪」，所以把角色名一併帶回前端
         var users = new List<UserDto>(items.Count);
         foreach (var u in items)
             users.Add(new UserDto(u.Id, u.Username, u.Email, u.DisplayName, u.IsActive, u.IsProtected,
                 await roles.GetRoleNamesAsync(u.Id, ct)));
-        return TypedResults.Ok(new PagedResult<UserDto>(users, total, page, pageSize));
+        return TypedResults.Ok(new PagedResult<UserDto>(users, total, currentPage, size));
     }
 
     private static async Task<Created<UserDto>> CreateUserAsync(
@@ -94,10 +95,11 @@ public static class IdentityEndpoints
     private static async Task<Ok<PagedResult<RoleDto>>> ListRolesAsync(
         RoleService svc, int page = 1, int pageSize = 20, CancellationToken ct = default)
     {
-        var (items, total) = await svc.ListAsync(page, pageSize, ct);
+        var (currentPage, size) = Pagination.Normalize(page, pageSize);
+        var (items, total) = await svc.ListAsync(currentPage, size, ct);
         return TypedResults.Ok(new PagedResult<RoleDto>(
             items.Select(r => new RoleDto(r.Id, r.Name, r.Description)).ToList(),
-            total, page, pageSize));
+            total, currentPage, size));
     }
 
     private static async Task<Created<RoleDto>> CreateRoleAsync(

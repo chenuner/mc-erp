@@ -60,10 +60,11 @@ public static class SystemEndpoints
     private static async Task<Ok<PagedResult<SysDictDto>>> ListSysDictsAsync(
         SysDictService svc, int page = 1, int pageSize = 20, CancellationToken ct = default)
     {
-        var (items, total) = await svc.ListAsync(page, pageSize, ct);
+        var (currentPage, size) = Pagination.Normalize(page, pageSize);
+        var (items, total) = await svc.ListAsync(currentPage, size, ct);
         return TypedResults.Ok(new PagedResult<SysDictDto>(
             items.Select(ToDto).ToList(),
-            total, page, pageSize));
+            total, currentPage, size));
     }
 
     private static async Task<Ok<List<SysDictDto>>> ListByGroupAsync(
