@@ -92,8 +92,12 @@ public static class AttendanceTableEndpoints
         if (ValidateDecimals(request) is { } invalid) return invalid;
         if (request.ClockInTime.ToOffset(TimeSpan.FromHours(8)).Year is < 2000 or > 2099)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["clockInTime"] = ["打卡年份須為 2000 至 2099。"] });
-        if (request.ClockOutTime is { } end && end <= request.ClockInTime)
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["clockOutTime"] = ["下班時間須晚於上班時間。"] });
+        // 下班早於上班不做任何日期修正：使用者輸入什麼就存什麼，只在回應裡提醒這個異常。
+        // 跨午夜要使用者自己把下班日期改成次日；系統不替他猜，免得把資料錯誤悄悄改成另一天。
+        var clockOut = request.ClockOutTime;
+        var warnings = clockOut is { } end && end <= request.ClockInTime
+            ? (IReadOnlyList<string>)["下班時間早於或等於上班時間，已按輸入原樣保存；如屬跨午夜，請把下班日期改為次日。"]
+            : [];
         // 地盤和職位要存在且分組正確；停用的選項仍可保留在歷史明細上，所以不檢查 Enabled
         var site = await dicts.GetByIdAsync(request.SiteDictId, ct);
         if (site is null || site.GroupName != "AccountingSiteCategory")
@@ -110,7 +114,7 @@ public static class AttendanceTableEndpoints
         if (row is null) return TypedResults.NotFound();
         var before = PunchPayrollState.Of(row);
         row.ClockInTime = request.ClockInTime.UtcDateTime;
-        row.ClockOutTime = request.ClockOutTime?.UtcDateTime;
+        row.ClockOutTime = clockOut?.UtcDateTime;
         row.OvertimeHours = request.OvertimeHours;
         row.IsLaborLeave = request.IsLaborLeave;
         row.SiteDictId = site.Id;
@@ -120,7 +124,7 @@ public static class AttendanceTableEndpoints
         row.Remark = request.Remark;
         await svc.SaveAsync(ct);
         var recomputed = await svc.RecomputeAfterPunchEditAsync(row.WorkerId, before, PunchPayrollState.Of(row), ct);
-        return TypedResults.Ok(new PunchUpdateResultDto(PunchDto.From(row), recomputed.Count));
+        return TypedResults.Ok(new PunchUpdateResultDto(PunchDto.From(row), recomputed.Count, warnings));
     }
 }
 
@@ -148,8 +152,9 @@ public sealed record PunchDto(Guid Id, Guid WorkerId, string Name, string? Emplo
         row.OvertimeHours, row.IsLaborLeave, row.Remark);
 }
 
-/// <summary>修改打卡明細的結果；PayrollRows 是這次重算出來的薪酬行數，0 表示沒有涉及計薪的改動。</summary>
-public sealed record PunchUpdateResultDto(PunchDto Punch, int PayrollRows);
+/// <summary>修改打卡明細的結果；PayrollRows 是這次重算出來的薪酬行數，0 表示沒有涉及計薪的改動。
+/// Warnings 是保存成功但需要提醒使用者的資料異常（例如下班早於上班），不影響保存。</summary>
+public sealed record PunchUpdateResultDto(PunchDto Punch, int PayrollRows, IReadOnlyList<string> Warnings);
 
 /// <summary>人工維護薪酬欄位，不觸發自動計算。</summary>
 public sealed record UpdatePayrollRequest

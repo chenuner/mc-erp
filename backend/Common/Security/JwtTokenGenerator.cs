@@ -10,14 +10,15 @@ public sealed class JwtTokenGenerator(IOptions<JwtOptions> options) : IJwtTokenG
 {
     private readonly JwtOptions _options = options.Value;
 
-    public string Generate(Guid userId, string username, IEnumerable<string> roles, IEnumerable<string> permissions, string? displayName = null)
+    public string Generate(Guid userId, string username, IEnumerable<string> roles, IEnumerable<string> permissions, string securityStamp, string? displayName = null)
     {
         var claims = new List<Claim>
         {
             new(JwtRegisteredClaimNames.Sub, userId.ToString()),
             new(ClaimTypes.NameIdentifier, userId.ToString()),
             new(ClaimTypes.Name, username),
-            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            new(SecurityStampValidator.ClaimType, securityStamp)
         };
 
         if (!string.IsNullOrWhiteSpace(displayName))

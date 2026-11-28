@@ -8,11 +8,17 @@ namespace MC.Erp.Features.Attendance.Services;
 /// </summary>
 public static class AttendanceRules
 {
-    /// <summary>OT 時薪倍率：時薪 × 1.5。</summary>
+    /// <summary>OT 時薪倍率：時薪 × 1.5（正式公式用，見 <see cref="OvertimeRateByDailyWage"/>）。</summary>
     public const decimal OvertimeRatio = 1.5m;
 
     /// <summary>一天工時，用來把日薪換成時薪。</summary>
     public const decimal HoursPerDay = 8m;
+
+    /// <summary>
+    /// OT 時薪：目前先固定每小時 HK$10（維護者 2026-11-28 定），不看日薪。
+    /// 要改回「日薪 ÷ 8 × 1.5」時，把 <see cref="ApplyPayroll"/> 的乘數換成 <see cref="OvertimeRateByDailyWage"/>。
+    /// </summary>
+    public const decimal OvertimeRatePerHour = 10m;
 
     /// <summary>每一個總工數的 MPF 供款，僱主和僱員各一份。</summary>
     public const decimal MpfPerWorkDay = 50m;
@@ -29,12 +35,15 @@ public static class AttendanceRules
 
     /// <summary>
     /// 一列明細換成一筆打卡記錄：上班取上午上班（缺就用下午上班），下班取下午下班（缺就用上午下班）。
-    /// 卡上是香港時間，存庫一律換成 UTC；下班早於上班代表跨過午夜，往後推一天。
+    /// 卡上是香港時間，存庫一律換成 UTC。**下班早於上班也照原樣存**，不在這裡推日期：
+    /// 卡上沒有日期，加一天只是猜；識別錯一個數字就會被「合理化」成跨夜（例如 17:05 讀成 07:05 變成 22 小時）。
+    /// 由同步結果回一句提醒，讓使用者自己決定要不要把下班日期改成次日。
     /// 加班時數另計到 <see cref="AttendanceRecord.OvertimeHours"/>，不影響上下班時間。
     /// 職位和地盤一起寫進明細，薪酬表再按這兩個欄位分組出多行。
+    /// <paramref name="sourceScanId"/> 記下來源考勤卡，重新同步時只替換自己導入的那批。
     /// </summary>
     public static AttendanceRecord ToRecord(int year, int month, AttendanceCardPunch punch, Guid workerId,
-        Guid siteDictId, Guid? positionDictId)
+        Guid siteDictId, Guid? positionDictId, Guid sourceScanId)
     {
         var start = punch.AmIn ?? punch.PmIn ?? punch.OtIn
             ?? throw new InvalidOperationException($"第 {punch.Day} 日沒有任何打卡時間");
@@ -42,8 +51,6 @@ public static class AttendanceRules
 
         var clockIn = HongKong(year, month, punch.Day, start);
         DateTime? clockOut = end is { } value ? HongKong(year, month, punch.Day, value) : null;
-        // 上班時間比下班時間晚，只可能是跨過午夜（例如加班到凌晨），加一天才符合「下班晚於上班」
-        if (clockOut is { } endTime && endTime < clockIn) clockOut = endTime.AddDays(1);
 
         return new AttendanceRecord
         {
@@ -55,7 +62,8 @@ public static class AttendanceRules
             OvertimeHours = OvertimeHoursOf(punch),
             // 考勤卡只有打卡時間，沒有假期資訊，所以導入的明細一律不是勞工假
             IsLaborLeave = false,
-            Remark = ImportedRemark
+            Remark = ImportedRemark,
+            SourceScanId = sourceScanId
         };
     }
 
@@ -77,14 +85,17 @@ public static class AttendanceRules
     public static decimal WorkDaysOf(IEnumerable<AttendanceRecord> records) =>
         records.Count(record => !record.IsLaborLeave);
 
-    /// <summary>OT 時薪＝日薪 ÷ 8 × 1.5（日薪 900 → 168.75）。</summary>
-    public static decimal OvertimeRateOf(decimal dailyWage) =>
+    /// <summary>
+    /// 正式 OT 時薪＝日薪 ÷ 8 × 1.5（日薪 900 → 168.75）。
+    /// 目前計薪固定用 <see cref="OvertimeRatePerHour"/>，這個公式留給日後切換，Checks 會驗它保持正確。
+    /// </summary>
+    public static decimal OvertimeRateByDailyWage(decimal dailyWage) =>
         Money(dailyWage / HoursPerDay * OvertimeRatio);
 
     /// <summary>
     /// 按打卡明細重算薪酬表的計算欄位：工數、總工數、O.T.、MPF、實付人工、總數。
     /// 勞工假不在考勤卡上，所以不覆寫，用薪酬表原有的值；Remark 也保持不變。
-    /// 公式：總工數 = 工數 + 勞工假；OT 金額 = O.T. 小時 × OT 時薪；
+    /// 公式：總工數 = 工數 + 勞工假；OT 金額 = O.T. 小時 × 10（暫時，見 <see cref="OvertimeRatePerHour"/>）；
     /// MPF = 總工數 × 50（僱主、僱員各一份）；
     /// 實付人工 = 日薪 × 總工數 − MPF（僱員）+ OT 金額；
     /// 總數 = MPF（僱主）+ MPF（僱員）+ 實付人工。
@@ -95,7 +106,7 @@ public static class AttendanceRules
         summary.WorkDays = workDays;
         summary.TotalWorkDays = workDays + summary.LaborLeaveDays;
         summary.OvertimeHours = Money(overtimeHours);
-        summary.OvertimeAmount = Money(summary.OvertimeHours * OvertimeRateOf(summary.DailyWage));
+        summary.OvertimeAmount = Money(summary.OvertimeHours * OvertimeRatePerHour);
         summary.MpfEmployer = Money(summary.TotalWorkDays * MpfPerWorkDay);
         summary.MpfEmployee = summary.MpfEmployer;
         summary.ActualPay = Money(summary.DailyWage * summary.TotalWorkDays - summary.MpfEmployee + summary.OvertimeAmount);
@@ -121,5 +132,5 @@ public static class AttendanceRules
         new DateTime(year, month, day, time.Hour, time.Minute, 0, DateTimeKind.Utc) - HongKongOffset;
 
     /// <summary>金額一律四捨五入到 2 位小數，和資料庫的 decimal(18,2) 對齊。</summary>
-    private static decimal Money(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
+    private static decimal Money(decimal value) => Math.Round(value, 2, MidpointRounding.ToEven);
 }

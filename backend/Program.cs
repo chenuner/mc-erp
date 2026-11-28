@@ -86,6 +86,26 @@ builder.Services.AddAuthorization(opt =>
     opt.AddPolicy("admin", p => p.RequireRole("Admin"));
 });
 
+// token 撤銷：JWT 簽出去就收不回來，所以每個已認證請求都回資料庫比對一次憑據版本。
+// 改密碼、停用、刪除用戶會換 stamp，舊 token 立刻 401（見 Common/Security/SecurityStampValidator.cs）
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<IServiceScopeFactory>((options, scopeFactory) =>
+    {
+        var authenticate = options.Events.OnTokenValidated;
+        options.Events.OnTokenValidated = async context =>
+        {
+            if (authenticate is not null)
+                await authenticate(context);
+
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var userRepo = scope.ServiceProvider.GetRequiredService<IUserRepository>();
+            var reason = await SecurityStampValidator.ValidateAsync(
+                context.Principal, userRepo, context.HttpContext.RequestAborted);
+            if (reason is not null)
+                context.Fail(reason);
+        };
+    });
+
 // 登錄限流：Argon2id 校驗很貴，不限流時十幾個併發就能打滿 CPU（見 Common/Security/LoginRateLimit.cs）
 builder.Services.AddLoginRateLimit();
 

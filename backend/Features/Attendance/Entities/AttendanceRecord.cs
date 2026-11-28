@@ -36,4 +36,11 @@ public sealed class AttendanceRecord : Entity
     public bool IsLaborLeave { get; set; }
     /// <summary>注意事項，最多 255 字元。</summary>
     public string? Remark { get; set; }
+
+    /// <summary>
+    /// 這筆明細是由哪張考勤卡導入的；null 表示手工或模擬錄入。
+    /// 同步考勤卡時只替換同一個 <see cref="SourceScanId"/> 的明細，同月其他卡或手工錄入的不受影響。
+    /// 不用備註判斷來源，因為備註使用者可以隨便改。
+    /// </summary>
+    public Guid? SourceScanId { get; set; }
 }

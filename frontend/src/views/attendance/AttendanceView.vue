@@ -68,6 +68,18 @@ function localTime(iso: string | null): string {
   return `${part('year')}-${part('month')}-${part('day')} ${part('hour')}:${part('minute')}:${part('second')}`
 }
 
+/** 卡上同一次打卡下班早於上班（只比上午／下午；加班允許跨日，不比）。 */
+function rowTimeWarning(row: CardRowDraft): boolean {
+  const reversed = (start: string | null, end: string | null) => !!(start && end && end < start)
+  return reversed(row.values.amIn, row.values.amOut) || reversed(row.values.pmIn, row.values.pmOut)
+}
+
+/** 下班早於上班：跨午夜漏填日期，或打卡時間本身識別錯。以絕對時間比較，跨日填對時不會誤報。 */
+function outBeforeIn(clockInTime: string, clockOutTime: string | null): boolean {
+  if (!clockOutTime) return false
+  return new Date(clockOutTime).getTime() < new Date(clockInTime).getTime()
+}
+
 /** 合計行只顯示這些欄位；日薪是每人單價，不加總。 */
 const payrollTotalKeys: (keyof PayrollTotals)[] = [
   'workDays', 'laborLeaveDays', 'totalWorkDays', 'overtimeHours',
@@ -210,12 +222,8 @@ const punchRules: FormRules = {
   clockInTime: [{ required: true, message: '請選擇上班時間', trigger: 'change' }],
   overtimeHours: [{ required: true, type: 'number', min: 0, message: '請輸入有效的加班小時', trigger: 'change' }],
   siteDictId: [{ required: true, message: '請選擇地盤', trigger: 'change' }],
-  clockOutTime: [{
-    validator: (_rule, value, callback) => {
-      if (value && value <= punchForm.clockInTime) callback(new Error('下班時間須晚於上班時間'))
-      else callback()
-    }, trigger: 'change',
-  }],
+  // 下班早於上班不擋：後端照輸入原樣保存並回傳提醒，前端只負責把提醒顯示出來。
+  clockOutTime: [],
 }
 
 function editPayroll(row: PayrollDto) {
@@ -266,6 +274,8 @@ async function savePunch() {
     ElMessage.success(result.payrollRows > 0
       ? `打卡明細已保存，該月薪酬已按明細重算（${result.payrollRows} 行）`
       : '打卡明細已保存')
+    // 下班早於上班不會被擋，也不改日期；只把後端的提醒原樣彈出來
+    for (const warning of result.warnings ?? []) ElMessage.warning(warning)
     await fetchRows()
   } catch {
   } finally { saving.value = false }
@@ -722,6 +732,8 @@ async function syncCard() {
     )
     ElMessage.success(`已寫入 ${result.addedRecords} 筆打卡明細；${result.year} 年 ${result.month} 月薪酬已重算（${result.rows.length} 行）：工數 ${numberFormatter.format(totals.workDays)}、O.T. ${numberFormatter.format(totals.overtimeHours)} 小時、實付 HK$${moneyFormatter.format(totals.actualPay)}`)
     cardDialog.value = false
+    // 下班早於上班的明細照樣導入，但要把異常逐條提示，不然識別錯一個數字就被當成跨夜
+    for (const warning of result.warnings ?? []) ElMessage.warning(warning)
     // 切到薪酬表才看得到重算結果；篩選也跟著卡上的年月走
     activeTab.value = 'payroll'
     if (!locateMonth(result.year, result.month)) await fetchRows()
@@ -961,7 +973,13 @@ const percent = (field: OcrField<unknown>) => field.confidence == null ? '—' :
           <template #default="{ row }"><span class="num">{{ localTime(row.clockInTime) }}</span></template>
         </el-table-column>
         <el-table-column label="下班打卡（香港時間）" width="205">
-          <template #default="{ row }"><span class="num">{{ localTime(row.clockOutTime) || '—' }}</span></template>
+          <template #default="{ row }">
+            <el-tooltip v-if="outBeforeIn(row.clockInTime, row.clockOutTime)" placement="top"
+              content="下班早於上班：請確認是否跨午夜，需要時把日期改成次日；或打卡時間本身識別錯了。">
+              <span class="num punch-warning">{{ localTime(row.clockOutTime) }} ⚠</span>
+            </el-tooltip>
+            <span v-else class="num">{{ localTime(row.clockOutTime) || '—' }}</span>
+          </template>
         </el-table-column>
         <el-table-column prop="overtimeHours" label="O.T.(小時)" width="110" align="right">
           <template #default="{ row }"><span class="num">{{ numberFormatter.format(row.overtimeHours) }}</span></template>
@@ -1075,7 +1093,15 @@ const percent = (field: OcrField<unknown>) => field.confidence == null ? '—' :
           </p>
           <el-table :data="cardDraft.rows" stripe row-key="day" max-height="420" size="small" class="card-rows"
             empty-text="沒有讀到任何打卡時間">
-            <el-table-column prop="day" label="日" width="60" align="center" />
+            <el-table-column prop="day" label="日" width="60" align="center">
+              <template #default="{ row }">
+                {{ row.day }}
+                <el-tooltip v-if="rowTimeWarning(row)" placement="top"
+                  content="這次打卡的下班早於上班：可能是跨午夜（需要時把日期改成次日），也可能是識別錯了。">
+                  <span class="punch-warning">⚠</span>
+                </el-tooltip>
+              </template>
+            </el-table-column>
             <el-table-column v-for="column in cardTimeColumns" :key="column.key" :label="column.label" min-width="96" align="right">
               <template #default="{ row }">
                 <el-input v-if="editingKey === `day:${row.day}:${column.key}`" :ref="bindEditor" v-model="editingText"
@@ -1237,6 +1263,7 @@ const percent = (field: OcrField<unknown>) => field.confidence == null ? '—' :
         </el-form-item>
         <el-form-item label="下班打卡（香港時間）" prop="clockOutTime">
           <el-date-picker v-model="punchForm.clockOutTime" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" format="YYYY-MM-DD HH:mm:ss" :disabled="saving" />
+          <div class="card-note">下班早於上班會照輸入原樣保存並提示；如屬跨午夜（加班到凌晨），請把下班日期改成次日。</div>
         </el-form-item>
         <el-form-item label="地盤" prop="siteDictId">
           <DictTreeSelect v-model="punchForm.siteDictId" :dicts="sites" allow-disabled :disabled="saving" placeholder="選擇地盤"
@@ -1271,6 +1298,7 @@ const percent = (field: OcrField<unknown>) => field.confidence == null ? '—' :
 .card-sync-field { width: 240px; }
 .card-sync-note { font-size: 12px; color: var(--el-color-warning); }
 .card-note { margin: 8px 0; font-size: 12px; line-height: 1.6; color: var(--el-text-color-secondary); }
+.punch-warning { color: var(--el-color-warning); font-weight: 600; cursor: help; }
 .card-note-label { color: var(--el-color-warning); }
 .card-checked { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .card-checked .card-note { margin: 0; }

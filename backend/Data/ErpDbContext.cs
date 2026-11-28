@@ -36,7 +36,8 @@ public sealed class ErpDbContext(DbContextOptions<ErpDbContext> options) : DbCon
         modelBuilder.Entity<Receipt>(entity =>
         {
             entity.ToTable("accounting_receipts");
-            entity.HasQueryFilter(receipt => !receipt.IsDeleted);
+            // 票據是硬刪除（會計憑證錯了就重錄，不留刪除痕跡），所以不掛 HasQueryFilter。
+            // 欄位仍留在模型上（繼承自 AuditableEntity），但永遠是 false，不參與任何查詢。
             entity.Property(receipt => receipt.Amount).HasPrecision(18, 2);
             entity.Property(receipt => receipt.CurrencyCode).HasMaxLength(3);
             entity.Property(receipt => receipt.MerchantName).HasMaxLength(255);
@@ -63,6 +64,8 @@ public sealed class ErpDbContext(DbContextOptions<ErpDbContext> options) : DbCon
             // 軟刪後同名可以重用：唯一索引只約束未刪除的列，否則「刪掉 bob 再建 bob」會被索引擋成 500
             e.HasIndex(u => u.Username).IsUnique().HasFilter("\"IsDeleted\" = false");
             e.Property(u => u.IsProtected).HasDefaultValue(false);
+            // 舊庫的既有帳號沒有 stamp，由 migration 補隨機值；新帳號在 UserService.CreateAsync 明確給值
+            e.Property(u => u.SecurityStamp).HasDefaultValue("").IsRequired();
             e.HasQueryFilter(u => !u.IsDeleted);
             e.HasMany(u => u.UserRoles)
                 .WithOne(ur => ur.User)
@@ -128,6 +131,8 @@ public sealed class ErpDbContext(DbContextOptions<ErpDbContext> options) : DbCon
             e.Property(r => r.OvertimeHours).HasPrecision(8, 2);
             e.Property(r => r.Remark).HasMaxLength(255);
             e.HasIndex(r => new { r.WorkerId, r.ClockInTime });
+            // 同步考勤卡時按「來源掃描」替換，不走外鍵（不建 FK 的死規定）；查詢多，所以建索引
+            e.HasIndex(r => r.SourceScanId);
             // 地盤是系統字典項（AccountingSiteCategory）；資料庫不建外鍵，靠程式驗證（migration 會移除 EF 產生的 FK）
             e.HasOne(r => r.Site)
                 .WithMany()

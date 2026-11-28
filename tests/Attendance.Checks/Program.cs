@@ -270,6 +270,7 @@ Check(badTime, "A time that is not HH:mm is rejected instead of silently dropped
 var workerId = Guid.NewGuid();
 var siteDictId = Guid.NewGuid();
 var floorPositionId = Guid.NewGuid();
+var scanId = Guid.NewGuid();
 var worked = new AttendanceCardPunch
 {
     Day = 5, AmIn = new TimeOnly(9, 7), AmOut = new TimeOnly(12, 0),
@@ -279,7 +280,7 @@ var worked = new AttendanceCardPunch
 Check(AttendanceRules.HasTime(worked), "A day with any punched time counts as worked");
 Check(!AttendanceRules.HasTime(new AttendanceCardPunch { Day = 5 }), "A rest day with no time at all is not a work day");
 
-var cardRecord = AttendanceRules.ToRecord(2026, 10, worked, workerId, siteDictId, null);
+var cardRecord = AttendanceRules.ToRecord(2026, 10, worked, workerId, siteDictId, null, scanId);
 Check(cardRecord.ClockInTime == new DateTime(2026, 10, 5, 1, 7, 0, DateTimeKind.Utc),
     "09:07 on the card (Hong Kong) is stored as 01:07 UTC");
 Check(cardRecord.ClockOutTime == new DateTime(2026, 10, 5, 9, 5, 0, DateTimeKind.Utc),
@@ -289,28 +290,45 @@ Check(cardRecord is { IsLaborLeave: false, Remark: AttendanceRules.ImportedRemar
     "Imported rows are marked as card imports and are never labour leave");
 Check(cardRecord.WorkerId == workerId && cardRecord.SiteDictId == siteDictId, "Imported rows are linked to the chosen worker and site");
 Check(cardRecord.PositionDictId == null && !cardRecord.IsLaborLeave, "Position is carried from the worker; imported rows are never labour leave");
-var withPosition = AttendanceRules.ToRecord(2026, 10, worked, workerId, siteDictId, floorPositionId);
+Check(cardRecord.SourceScanId == scanId, "Imported rows remember which card scan produced them");
+var withPosition = AttendanceRules.ToRecord(2026, 10, worked, workerId, siteDictId, floorPositionId, scanId);
 Check(withPosition.PositionDictId == floorPositionId, "The worker's position is written onto the punch for payroll grouping");
 
 var midnightRecord = AttendanceRules.ToRecord(2026, 10,
-    new AttendanceCardPunch { Day = 31, AmIn = new TimeOnly(22, 0), AmOut = new TimeOnly(1, 30) }, workerId, siteDictId, null);
-Check(midnightRecord.ClockOutTime == midnightRecord.ClockInTime.AddHours(3).AddMinutes(30),
-    "An out time earlier than the in time is treated as after midnight");
+    new AttendanceCardPunch { Day = 31, AmIn = new TimeOnly(22, 0), AmOut = new TimeOnly(1, 30) }, workerId, siteDictId, null, scanId);
+Check(midnightRecord.ClockOutTime == midnightRecord.ClockInTime.AddHours(-20).AddMinutes(-30),
+    "An out time earlier than the in time is kept as-is, not treated as after midnight");
 Check(AttendanceRules.OvertimeHoursOf(new AttendanceCardPunch { OtIn = new TimeOnly(22, 0), OtOut = new TimeOnly(1, 0) }) == 3m,
     "Overtime that runs past midnight is counted forward");
 Check(AttendanceRules.OvertimeHoursOf(new AttendanceCardPunch { OtIn = new TimeOnly(18, 0) }) == 0m,
     "A half-entered overtime pair is not counted");
+// 考勤卡同步：卡上只有時間、沒有日期。下班早於上班照原樣存（不推日期），由同步結果提醒使用者
+var importedPunch = AttendanceRules.ToRecord(2026, 10,
+    new AttendanceCardPunch { Day = 31, AmIn = new TimeOnly(9, 7), AmOut = new TimeOnly(7, 5) },
+    Guid.NewGuid(), Guid.NewGuid(), null, Guid.NewGuid());
+Check(importedPunch.ClockOutTime == importedPunch.ClockInTime.AddHours(-2).AddMinutes(-2),
+    "An imported card punch keeps the card times as-is, even when the out time is earlier");
+var importedOut = importedPunch.ClockOutTime ?? throw new InvalidOperationException("會打到卡總要有下班時間");
+Check(importedOut.AddHours(8).Date == importedPunch.ClockInTime.AddHours(8).Date,
+    "An imported card punch is not silently moved to the next day");
 
 // --- 打卡明細 → 薪酬表 ---
-Check(AttendanceRules.OvertimeRateOf(900m) == 168.75m, "Overtime rate is daily wage / 8 * 1.5");
+Check(AttendanceRules.OvertimeRatePerHour == 10m, "Overtime is a flat 10 per hour for now");
+Check(AttendanceRules.OvertimeRateByDailyWage(900m) == 168.75m,
+    "The formal overtime rate (daily wage / 8 * 1.5) stays correct for when the flat rate is dropped");
 var payroll = new MonthlyWorkSummary { Year = 2026, Month = 10, LaborLeaveDays = 1m, Remark = "人工備註" };
 AttendanceRules.ApplyPayroll(payroll, 900m, 22, 6.5m);
 Check(payroll is { WorkDays: 22m, TotalWorkDays: 23m, OvertimeHours: 6.5m, DailyWage: 900m },
     "Work days, total work days (with labour leave kept), overtime hours and daily wage are filled in");
-Check(payroll.OvertimeAmount == 1096.88m, "Overtime amount is hours * rate, rounded to 2 decimals");
+Check(payroll.OvertimeAmount == 65m, "Overtime amount is hours * 10 for now, rounded to 2 decimals");
 Check(payroll is { MpfEmployer: 1150m, MpfEmployee: 1150m }, "MPF is 50 per total work day on both sides");
-Check(payroll.ActualPay == 20646.88m, "Actual pay is daily wage * total work days - employee MPF + overtime");
-Check(payroll.TotalAmount == 22946.88m, "Total is employer MPF + employee MPF + actual pay");
+Check(payroll.ActualPay == 19615m, "Actual pay is daily wage * total work days - employee MPF + overtime");
+Check(payroll.TotalAmount == 21915m, "Total is employer MPF + employee MPF + actual pay");
+// 金額用銀行家舍入（中間值進到偶數）：900.005 → 900.00，不是 900.01。
+// 同一個道理讓 OCR 出來的金額和薪酬表的金額口徑一致，避免 0.01 的對不上。
+var bankerPayroll = new MonthlyWorkSummary { Year = 2026, Month = 10 };
+AttendanceRules.ApplyPayroll(bankerPayroll, 900.005m, 0, 0);
+Check(bankerPayroll.DailyWage == 900.00m, "Money uses banker's rounding at the midpoint (900.005 -> 900.00)");
 Check(payroll.Remark == "人工備註", "Recomputing keeps the manual remark");
 
 var counted = new List<AttendanceRecord>

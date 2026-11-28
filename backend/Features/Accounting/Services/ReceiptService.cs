@@ -70,7 +70,8 @@ public sealed class ReceiptService(ReceiptRepository repo, FileService files, Sy
         var mime = await CheckImageAsync(image);
         var previous = receipt.FileItemId;
         await using var upload = image.OpenReadStream();
-        var file = await files.上传Async(receipt.Type, Path.GetFileName(image.FileName), mime, image.Length, upload);
+        var file = await files.上传Async(receipt.Type, Path.GetFileName(image.FileName), mime, image.Length, upload,
+            allowDisabledType: true);
         receipt.FileItemId = file.Id;
         receipt.FileItem = file;
         receipt.OcrStatus = "NotStarted";

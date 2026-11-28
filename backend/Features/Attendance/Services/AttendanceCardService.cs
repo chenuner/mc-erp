@@ -210,9 +210,11 @@ public sealed record SyncCardRequest(Guid WorkerId, Guid SiteDictId);
 /// <summary>
 /// 同步結果：今次寫入幾筆打卡明細，以及重算後該員工該月薪酬表的行。
 /// 薪酬按（職位 × 地盤）分組，所以同一張卡可能產生多行。
+/// Warnings 是導入成功但需要提醒的資料異常（下班早於上班），不影響導入。
 /// </summary>
 public sealed record CardSyncResult(Guid ScanId, int Year, int Month, Guid WorkerId, string WorkerName,
-    Guid SiteDictId, int AddedRecords, IReadOnlyList<MonthlyWorkSummary> Summaries);
+    Guid SiteDictId, int AddedRecords, IReadOnlyList<MonthlyWorkSummary> Summaries,
+    IReadOnlyList<string> Warnings);
 
 /// <summary>
 /// 考勤卡掃描：沿用票據識別的 AZURE_DOC_ENDPOINT / AZURE_DOC_KEY（同一個 client、prebuilt-layout 模型）。
@@ -364,15 +366,26 @@ public sealed class AttendanceCardService(IAttendanceCardOcrService ocr, ErpDbCo
 
         var (start, end) = AttendanceRules.MonthRange(year, month);
 
-        // 該員工該月已有的明細：考勤卡導入的換掉，其他來源（模擬、人工）保留
-        var existing = await db.AttendanceRecords
-            .Where(record => record.WorkerId == worker.Id && record.ClockInTime >= start && record.ClockInTime < end)
+        // 同步要麼全部生效，要麼什麼都不變：明細換了新但薪酬表沒重算，帳就對不上。
+        // 這個方法是唯一入口（Repository 沒有共用交易），所以在這裡自己開交易。
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
+        // 只換這張卡上次導入的明細；同月其他考勤卡、手工或模擬錄入的都保留。
+        // 不看 remark：備註使用者可以改，改完再同步會重複計工數。
+        var imported = await db.AttendanceRecords
+            .Where(record => record.SourceScanId == scan.Id)
             .ToListAsync(ct);
-        var imported = existing.Where(record => record.Remark == AttendanceRules.ImportedRemark).ToList();
         db.AttendanceRecords.RemoveRange(imported);
 
-        var records = days
-            .Select(punch => AttendanceRules.ToRecord(year, month, punch, worker.Id, site.Id, worker.PositionDictId))
+        var importedRows = days
+            .Select(punch => (Punch: punch, Record: AttendanceRules.ToRecord(year, month, punch, worker.Id, site.Id,
+                worker.PositionDictId, scan.Id)))
+            .ToList();
+        var records = importedRows.Select(row => row.Record).ToList();
+        // 卡上只有時間：下班早於上班照原樣導入，只把異常列出讓使用者自己判斷是跨夜還是識別錯
+        var warnings = importedRows
+            .Where(row => row.Record.ClockOutTime is { } clockOut && clockOut <= row.Record.ClockInTime)
+            .Select(row => $"第 {row.Punch.Day} 日：下班 {HongKongTime(row.Record.ClockOutTime!.Value)} 早於上班 {HongKongTime(row.Record.ClockInTime)}，已按卡上時間原樣導入；如屬跨午夜，請把該筆的下班日期改為次日。")
             .ToList();
         db.AttendanceRecords.AddRange(records);
         // 先把明細寫庫，重算要用到「該月全部明細」（含其他來源的）再查一次比較單純
@@ -381,11 +394,16 @@ public sealed class AttendanceCardService(IAttendanceCardOcrService ocr, ErpDbCo
         // 薪酬按該月全部打卡明細重算，按（職位 × 地盤）分組出多行
         var summaries = await tables.RecomputePayrollAsync(worker.Id, year, month, ct);
 
+        await transaction.CommitAsync(ct);
+
         logger.LogInformation("考勤卡 {ScanId} 導入 {Count} 筆打卡明細給 {Worker}（替換 {Replaced} 筆），已重算 {Year}-{Month} 薪酬（{Rows} 行）",
             scan.Id, records.Count, worker.Name, imported.Count, year, month, summaries.Count);
         return new CardSyncResult(scan.Id, year, month, worker.Id, worker.Name, site.Id,
-            records.Count, summaries);
+            records.Count, summaries, warnings);
     }
+
+    /// <summary>把 UTC 時間還原成卡上的香港時間（HH:mm），只用在給人看的提醒文字。</summary>
+    private static string HongKongTime(DateTime utc) => (utc + TimeSpan.FromHours(8)).ToString("HH:mm");
 
     /// <summary>軟刪除掃描記錄並清理原圖；明細留在庫裡，恢復時仍可對上。</summary>
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)

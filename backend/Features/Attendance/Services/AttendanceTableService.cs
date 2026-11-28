@@ -123,8 +123,16 @@ public sealed class AttendanceTableService(ErpDbContext db, SysDictService dicts
         // 整個月一筆明細都沒有：不動薪酬表，避免把人工維護的行清掉
         if (records.Count == 0) return existing;
 
-        // 依（職位 × 地盤）找回舊行，保住人工填的勞工假和備註
-        var reusable = existing.ToDictionary(summary => (summary.PositionDictId, summary.SiteDictId));
+        // 依（職位 × 地盤）找回舊行，保住人工填的勞工假和備註。
+        // 這個組合的索引不是唯一的（歷史資料或併發重算都可能留下重複行），
+        // 用 ToDictionary 會直接拋例外讓整次重算失敗；重複的只保留第一行，其餘當作沒有明細一併刪掉。
+        var reusable = new Dictionary<(Guid? PositionDictId, Guid? SiteDictId), MonthlyWorkSummary>();
+        var duplicates = new List<MonthlyWorkSummary>();
+        foreach (var summary in existing)
+        {
+            if (!reusable.TryAdd((summary.PositionDictId, summary.SiteDictId), summary))
+                duplicates.Add(summary);
+        }
         var rows = new List<MonthlyWorkSummary>();
         foreach (var group in records.GroupBy(record => (record.PositionDictId, record.SiteDictId)))
         {
@@ -137,15 +145,17 @@ public sealed class AttendanceTableService(ErpDbContext db, SysDictService dicts
                 db.MonthlyWorkSummaries.Add(summary);
             }
             summary.PositionDictId = group.Key.PositionDictId;
-            summary.Position = group.First().Position?.Label;
+            // 字典項被刪掉後導航屬性會是 null；這時保留該行原來的名稱快照，
+            // 不要為了「重算」把歷史表格裡本來看得到的職位／地盤清空。
+            summary.Position = group.First().Position?.Label ?? summary.Position;
             summary.SiteDictId = group.Key.SiteDictId;
-            summary.Site = group.First().Site?.Label;
+            summary.Site = group.First().Site?.Label ?? summary.Site;
             AttendanceRules.ApplyPayroll(summary, worker.DailyWage,
                 AttendanceRules.WorkDaysOf(group), group.Sum(record => record.OvertimeHours));
             rows.Add(summary);
         }
         // 組合已經沒有明細了，整行移除（該行的人工勞工假也一併消失——分組變動的必然結果）
-        db.MonthlyWorkSummaries.RemoveRange(reusable.Values);
+        db.MonthlyWorkSummaries.RemoveRange(reusable.Values.Concat(duplicates));
         await db.SaveChangesAsync(ct);
         return rows;
     }

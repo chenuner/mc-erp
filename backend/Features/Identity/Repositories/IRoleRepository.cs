@@ -11,6 +11,7 @@ public interface IRoleRepository
     Task UpdateAsync(Role role, CancellationToken ct = default);
     Task DeleteAsync(Role role, CancellationToken ct = default);
     Task AssignToUserAsync(Guid userId, Guid roleId, CancellationToken ct = default);
+    Task<bool> HasUserRoleAsync(Guid userId, Guid roleId, CancellationToken ct = default);
     Task RemoveFromUserAsync(Guid userId, Guid roleId, CancellationToken ct = default);
     Task<List<string>> GetRoleNamesAsync(Guid userId, CancellationToken ct = default);
     Task<bool> HasRoleAsync(Guid userId, string roleName, CancellationToken ct = default);

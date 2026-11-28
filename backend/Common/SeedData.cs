@@ -85,6 +85,11 @@ public static class SeedData
                 ? throw new InvalidOperationException("Bootstrap:AdminPassword is required for the first production startup")
                 : "Admin@123");
 
+        // 密碼策略（DTO 上的 MinLength(8)）不能靠啟動期的例外來守：萬一環境變數配錯，
+        // 系統會用一個登不進去的管理員跑起來。這裡直接失敗，把原因寫清楚。
+        if (initialAdminPassword.Length < 8)
+            throw new InvalidOperationException("Bootstrap:AdminPassword 至少 8 個字元（與 CreateUserRequest / ResetPasswordRequest 的密碼策略一致）");
+
         // 創建角色
         var adminRole = new Role { Name = "Admin", Description = "系統管理員" };
         var managerRole = new Role { Name = "Manager", Description = "主管" };
@@ -100,7 +105,8 @@ public static class SeedData
             DisplayName = "系統管理員",
             IsActive = true,
             // 主管理員受保護：不可刪除、不可停用、不可移除 Admin 角色，運維帳號永遠存在
-            IsProtected = true
+            IsProtected = true,
+            SecurityStamp = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16))
         };
         db.Users.Add(admin);
 

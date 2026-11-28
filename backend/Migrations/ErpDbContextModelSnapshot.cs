@@ -256,6 +256,9 @@ namespace MC.Erp.Migrations
                     b.Property<Guid>("SiteDictId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("SourceScanId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("WorkerId")
                         .HasColumnType("uuid");
 
@@ -264,6 +267,8 @@ namespace MC.Erp.Migrations
                     b.HasIndex("PositionDictId");
 
                     b.HasIndex("SiteDictId");
+
+                    b.HasIndex("SourceScanId");
 
                     b.HasIndex("WorkerId", "ClockInTime");
 
@@ -503,6 +508,12 @@ namespace MC.Erp.Migrations
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<string>("SecurityStamp")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("");
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
