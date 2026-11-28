@@ -10,6 +10,9 @@ namespace MC.Erp.Features.Storage.Endpoints;
 
 public static class StorageEndpoints
 {
+    /// <summary>通用文件上傳上限，與 Nginx 的 client_max_body_size 對齊；收據／考勤卡圖片另有更小的限制。</summary>
+    private const long MaxUploadBytes = 20L * 1024 * 1024;
+
     public static void MapStorageEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/storage").WithTags("Storage");
@@ -31,8 +34,7 @@ public static class StorageEndpoints
     private static async Task<Ok<PagedResult<FileDto>>> ListFilesAsync(
         string? type, int? page, int? pageSize, FileService svc, CancellationToken ct)
     {
-        var currentPage = Math.Clamp(page ?? 1, 1, 1000000);
-        var size = Math.Clamp(pageSize ?? 20, 1, 100);
+        var (currentPage, size) = Pagination.Normalize(page, pageSize);
         var types = await svc.解析類別Async(type, ct);
         var (items, total) = await svc.列表Async(types, currentPage, size, ct);
         return TypedResults.Ok(new PagedResult<FileDto>(items.Select(FileDto.From).ToList(), total, currentPage, size));
@@ -52,6 +54,10 @@ public static class StorageEndpoints
         if (file.Length == 0)
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["file"] = ["文件為空"] });
+        }
+        if (file.Length > MaxUploadBytes)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["file"] = ["文件不可超過 20 MB"] });
         }
 
         await using var stream = file.OpenReadStream();

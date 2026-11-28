@@ -57,8 +57,12 @@ builder.Services.AddDbContext<ErpDbContext>(opt =>
     opt.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
 
 // 認證 & 授權
-builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection("Jwt"));
-var jwt = builder.Configuration.GetSection("Jwt").Get<JwtOptions>()!;
+// 簽名金鑰是安全根：啟動時就驗，避免本地靜默用 appsettings 裡公開的 CHANGE_ME 預設值跑起來
+builder.Services.AddOptions<JwtOptions>()
+    .Bind(builder.Configuration.GetSection(JwtOptions.SectionName))
+    .ValidateJwtOptions()
+    .ValidateOnStart();
+var jwt = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()!;
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(opt =>

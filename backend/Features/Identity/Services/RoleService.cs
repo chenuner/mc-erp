@@ -5,6 +5,8 @@ namespace MC.Erp.Features.Identity.Services;
 
 public sealed class RoleService(IRoleRepository roleRepo, IUserRepository userRepo)
 {
+    private const string AdminRole = "Admin";
+
     public async Task<Role> CreateAsync(string name, string? description, CancellationToken ct = default)
     {
         var existing = await roleRepo.GetByNameAsync(name, ct);
@@ -22,7 +24,17 @@ public sealed class RoleService(IRoleRepository roleRepo, IUserRepository userRe
         if (role is null)
             return null;
 
-        if (name is not null) role.Name = name;
+        if (name is not null && name != role.Name)
+        {
+            // Admin 是權限體系的根：改名等於把現有 token／判斷全部失效，而且可以造出第二個同名角色
+            if (role.Name == AdminRole)
+                throw new InvalidOperationException("系統管理員角色不可改名");
+            if (name == AdminRole)
+                throw new InvalidOperationException("Admin 是系統保留角色名，不可改用");
+            if (await roleRepo.GetByNameAsync(name, ct) is not null)
+                throw new InvalidOperationException("角色名已存在");
+            role.Name = name;
+        }
         if (description is not null) role.Description = description;
 
         await roleRepo.UpdateAsync(role, ct);
@@ -34,6 +46,10 @@ public sealed class RoleService(IRoleRepository roleRepo, IUserRepository userRe
         var role = await roleRepo.GetByIdAsync(id, ct);
         if (role is null)
             return false;
+
+        // 與 User.IsProtected 對稱：刪掉 Admin 角色會讓所有管理員立刻失去權限
+        if (role.Name == AdminRole)
+            throw new InvalidOperationException("系統管理員角色不可刪除");
 
         await roleRepo.DeleteAsync(role, ct);
         return true;

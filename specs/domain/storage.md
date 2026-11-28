@@ -17,6 +17,7 @@
   - `GET /api/storage/files/{id}/download` —— 按記錄取，**元數據（檔名、ContentType）一定屬於這筆記錄**；
   - `GET /api/storage/files/by-md5/{md5}/download` —— 內容尋址，去重後同一摘要的物理文件唯一，回最早上傳那一筆的元數據。
   - 前端預覽**按 id 取圖、按 MD5 做快取鍵**：同內容只下載一份、只快取一份，同時檔名和 ContentType 永遠正確。
+- 通用上傳每個檔案上限 **20 MB**（`StorageEndpoints.MaxUploadBytes`），超過回 400 驗證錯誤；票據與考勤卡各自的 4 MB 限制在對應 Service，兩者不衝突。
 - 文件類別引用系統字典（`FileItem.Type`），但只認**白名單分組** `FileService.FileTypeGroups`（支出分類、票據類型、地盤分類、考勤卡圖片）。其他分組（職位分類、驗證分組）不能當文件類別，上傳會被拒——新增一類文件就在白名單加一個分組代碼。
 - 類別選項由 `GET /api/storage/types` 提供（白名單分組 + 其字典項，含停用項），前端不再拉整份字典。
 - 列表篩選：`type=<字典項 id>` 連同整棵子樹（子樹按 `ParentId` 走）；`type=group:<分組代碼>` 代表整個分組（分組在另一張表，沒有字典項 id）；不傳即全部。層級與停用規則見 [system-dict.md](system-dict.md)。

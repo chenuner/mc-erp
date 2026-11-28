@@ -18,7 +18,8 @@ namespace MC.Erp.Features.Storage.Services;
 /// 生產環境：容器內 /app/storage-files/xxxx.png（docker volume storage 掛載，重建容器不丟文件）
 /// </remarks>
 public sealed class FileService(ErpDbContext db, IFileStorage storage, ICurrentUser user, SysDictService dictService,
-    SysDictGroupService groupService, AccountingFileProtectionService accounting, IHttpContextAccessor context)
+    SysDictGroupService groupService, AccountingFileProtectionService accounting, IHttpContextAccessor context,
+    ILogger<FileService> logger)
 {
     /// <summary>
     /// 可以當「文件類別」的字典分組：文件庫只認這幾類，職位分類、驗證分組之類不該出現在上傳與篩選裡。
@@ -175,16 +176,45 @@ public sealed class FileService(ErpDbContext db, IFileStorage storage, ICurrentU
             FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
         try
         {
+            var missing = new List<string>();
             using (var archive = new ZipArchive(temporary, ZipArchiveMode.Create, true))
             {
                 foreach (var (fileId, path) in entries)
                 {
                     ct.ThrowIfCancellationRequested();
-                    var download = await 下载Async(fileId, ct) ?? throw new IOException("票據原圖不存在");
-                    await using var source = download.Content;
-                    var entry = archive.CreateEntry(path, CompressionLevel.NoCompression);
-                    await using var destination = entry.Open();
-                    await source.CopyToAsync(destination, ct);
+                    Stream? content = null;
+                    try
+                    {
+                        content = (await 下载Async(fileId, ct))?.Content;
+                    }
+                    catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+                    {
+                        // 資料庫有記錄、磁盤檔案卻不在：當成缺檔，不讓整份導出失敗
+                    }
+
+                    if (content is null)
+                    {
+                        missing.Add(path);
+                        logger.LogWarning("導出票據 ZIP 缺原圖：{Path}（fileId={FileId}）", path, fileId);
+                        continue;
+                    }
+
+                    await using (content)
+                    {
+                        var entry = archive.CreateEntry(path, CompressionLevel.NoCompression);
+                        await using var destination = entry.Open();
+                        await content.CopyToAsync(destination, ct);
+                    }
+                }
+
+                // 5000 張裡壞一張就整份 500 的話，只能二分日期排查；缺檔改成清單，只有全缺才算失敗
+                if (missing.Count == entries.Count) throw new InvalidOperationException("票據原圖全部不存在，無法提取");
+                if (missing.Count > 0)
+                {
+                    var manifest = archive.CreateEntry("manifest.txt", CompressionLevel.NoCompression);
+                    await using var writer = new StreamWriter(manifest.Open());
+                    await writer.WriteLineAsync($"缺少原圖 {missing.Count} / {entries.Count} 張：");
+                    foreach (var path in missing) await writer.WriteLineAsync(path);
                 }
             }
             temporary.Position = 0;

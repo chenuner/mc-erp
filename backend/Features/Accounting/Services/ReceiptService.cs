@@ -195,16 +195,24 @@ public sealed class ReceiptService(ReceiptRepository repo, FileService files, Sy
             return (await FindAsync(id), suggestion);
         }
         catch (DbUpdateConcurrencyException) { throw; }
-        catch (Exception exception) when (exception is Azure.RequestFailedException or OperationCanceledException or IOException or InvalidOperationException)
+        catch (Exception exception)
         {
-            logger.LogWarning("OCR failed for receipt {ReceiptId}: {ErrorType}", receipt.Id, exception.GetType().Name);
+            // 未列舉的異常（JSON 解析、權限、SDK 新例外…）也要收尾，否則票據會永遠卡在 Processing
+            logger.LogWarning(exception, "OCR failed for receipt {ReceiptId}: {ErrorType}", receipt.Id, exception.GetType().Name);
             receipt.OcrStatus = "Failed";
-            receipt.OcrError = exception is OperationCanceledException ? "識別超時或請求已取消，原圖保留，請重試"
-                : exception is InvalidOperationException ? exception.Message : "識別服務失敗，原圖保留，請重試或手動填寫";
+            receipt.OcrError = TruncateError(exception switch
+            {
+                OperationCanceledException => "識別超時或請求已取消，原圖保留，請重試",
+                InvalidOperationException => exception.Message,
+                _ => $"識別失敗（{exception.GetType().Name}），原圖保留，請重試或手動填寫"
+            });
             await repo.SaveRecognitionAsync(receipt);
             return (await FindAsync(id), EmptySuggestion());
         }
     }
+
+    /// <summary>OcrError 欄位上限 255；超長直接截斷，不能讓收尾的寫入自己失敗。</summary>
+    private static string TruncateError(string message) => message.Length <= 255 ? message : message[..255];
 
     private static OcrSuggestion EmptySuggestion() => new(
         new OcrField<string?>(null, null), new OcrField<DateOnly?>(null, null),

@@ -26,7 +26,11 @@ request.interceptors.response.use(
     const status = error.response?.status
     if (status === 401) {
       clearToken()
-      if (location.pathname !== '/login') {
+      if (String(error.config?.url ?? '').includes('/identity/login')) {
+        // 登錄本身失敗（帳號不存在、已停用或密碼錯）：在登錄頁直接說清楚
+        ElMessage.error('帳號或密碼不正確')
+      } else if (location.pathname !== '/login') {
+        ElMessage.error('登錄已過期，請重新登錄')
         location.href = '/login'
       }
     } else {

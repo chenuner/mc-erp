@@ -199,12 +199,12 @@ export interface CardScanQuery {
 /** 單日打卡的人工修正；時間為 HH:mm，留空即清除該欄。 */
 export interface CardPunchEdit {
   day: number
-  amIn: string
-  amOut: string
-  pmIn: string
-  pmOut: string
-  otIn: string
-  otOut: string
+  amIn: string | null
+  amOut: string | null
+  pmIn: string | null
+  pmOut: string | null
+  otIn: string | null
+  otOut: string | null
 }
 
 /** 一次掃描的人工修正內容；只改動過的欄位會被覆寫並記為人工確認。 */

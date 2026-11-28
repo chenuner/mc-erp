@@ -56,6 +56,7 @@ MC ERP — 香港建築管理公司 ERP 系統。簡單系統，不過度工程�
 | 想加依賴 / 選技術方案 | [specs/tech-stack.md](specs/tech-stack.md)（沒列的一律不可引入） |
 | 不確定功能做了沒有 | [specs/status.md](specs/status.md) |
 | 想看某個取捨當初為什麼這樣定 | [docs/archive/decisions-2026-11-22.md](docs/archive/decisions-2026-11-22.md)（歷史決策記錄） |
+| 想挑一件欠賬來修 | [docs/review-2026-11-28.md](docs/review-2026-11-28.md)（P0–P3 + 修復批次，修完改狀態不要刪條目） |
 
 > 全部文檔的索引在 [specs/README.md](specs/README.md)。讀完相關那一份就開干，不必先把 specs 讀完。
 
