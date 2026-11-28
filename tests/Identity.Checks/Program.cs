@@ -30,7 +30,7 @@ void Check(bool condition, string message)
 }
 
 var token = handler.ReadJwtToken(generator.Generate(
-    userId, "admin", ["Admin"], ["identity.view"], "\u9673\u5927\u6587"));
+    userId, "admin", ["Admin"], ["identity.view"], "stamp-1", "\u9673\u5927\u6587"));
 Check(token.Subject == userId.ToString(), "Subject must remain the user ID");
 Check(token.Claims.Single(c => c.Type == ClaimTypes.Name).Value == "admin",
     "Name claim must remain the login username");
@@ -40,10 +40,68 @@ Check(token.Claims.Single(c => c.Type == ClaimTypes.Role).Value == "Admin",
     "Role claims must be unchanged");
 Check(token.Claims.Single(c => c.Type == "permission").Value == "identity.view",
     "Permission claims must be unchanged");
+Check(token.Claims.Single(c => c.Type == SecurityStampValidator.ClaimType).Value == "stamp-1",
+    "憑據版本必須寫進 token");
+
+// 舊 token 撤銷：不存在的帳號 / 停用 / 密碼已改（stamp 不同）都要拒絕，只有版本一致才放行
+static ClaimsPrincipal PrincipalFor(Guid userId, string? stamp)
+{
+    var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, userId.ToString()) };
+    if (stamp is not null) claims.Add(new Claim(SecurityStampValidator.ClaimType, stamp));
+    return new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
+}
+
+static User ActiveUser(Guid id, string stamp) => new()
+{
+    Id = id, Username = "bob", IsActive = true, SecurityStamp = stamp
+};
+
+var stampUser = ActiveUser(userId, "stamp-1");
+var stampRepo = new StubUserRepository(stampUser);
+Check(await SecurityStampValidator.ValidateAsync(PrincipalFor(userId, "stamp-1"), stampRepo) is null,
+    "憑據版本一致時應放行");
+Check(await SecurityStampValidator.ValidateAsync(PrincipalFor(userId, "old-stamp"), stampRepo) is not null,
+    "改密碼後舊 token 應被拒絕");
+Check(await SecurityStampValidator.ValidateAsync(PrincipalFor(userId, null), stampRepo) is not null,
+    "沒有版本資訊的舊 token 應被拒絕");
+Check(await SecurityStampValidator.ValidateAsync(PrincipalFor(Guid.NewGuid(), "stamp-1"), stampRepo) is not null,
+    "帳號不存在時應被拒絕");
+Check(await SecurityStampValidator.ValidateAsync(null, stampRepo) is not null,
+    "未登錄一律拒絕");
+
+stampUser.IsActive = false;
+Check(await SecurityStampValidator.ValidateAsync(PrincipalFor(userId, "stamp-1"), stampRepo) is not null,
+    "帳號停用後 token 應被拒絕");
+stampUser.IsActive = true;
+
+// 改密碼 / 停用 / 刪除都要換新 stamp，否則 token 撤銷形同虛設
+var userService = new UserService(stampRepo, new PasswordHasher());
+var stampBefore = stampUser.SecurityStamp;
+stampUser.PasswordHash = "x";
+Check(await userService.ResetPasswordAsync(userId, "NewPass@123"), "重設密碼應成功");
+Check(stampUser.SecurityStamp != stampBefore, "重設密碼必須換 stamp");
+
+stampBefore = stampUser.SecurityStamp;
+await userService.UpdateAsync(userId, null, null, false);
+Check(stampUser.SecurityStamp != stampBefore, "停用帳號必須換 stamp");
+
+stampBefore = stampUser.SecurityStamp;
+await userService.UpdateAsync(userId, null, null, true);
+Check(stampUser.SecurityStamp != stampBefore, "啟用帳號必須換 stamp");
+
+stampBefore = stampUser.SecurityStamp;
+await userService.UpdateAsync(userId, "bob@example.com", null, true);
+Check(stampUser.SecurityStamp == stampBefore, "只改資料不應換 stamp");
+
+await userService.DeleteAsync(userId);
+Check(stampUser.SecurityStamp != stampBefore, "刪除帳號必須換 stamp");
+
+var created = await userService.CreateAsync("carol", "Passw0rd!", null, null);
+Check(created.SecurityStamp.Length == 32, "新帳號必須自帶 stamp");
 
 foreach (var displayName in new string?[] { null, "", " " })
 {
-    var withoutName = handler.ReadJwtToken(generator.Generate(userId, "admin", [], [], displayName));
+    var withoutName = handler.ReadJwtToken(generator.Generate(userId, "admin", [], [], "stamp-1", displayName));
     Check(!withoutName.Claims.Any(c => c.Type == "display_name"),
         "Missing display names must not produce an empty claim");
 }
@@ -172,12 +230,29 @@ await CheckThrowsAsync(() => roleService.UpdateAsync(editorRole.Id, "Editor2", n
 await CheckThrowsAsync(() => roleService.DeleteAsync(adminRole.Id), "系統管理員角色不可刪除");
 Check(await roleService.DeleteAsync(editorRole.Id), "普通角色可以刪除");
 
+// 指派角色先查存在、已指派就 no-op：不查會留孤兒列或撞 (UserId, RoleId) 唯一索引變 500
+var assignUser = new User { Id = Guid.NewGuid(), Username = "bob", SecurityStamp = "s" };
+var assignRole = new Role { Id = Guid.NewGuid(), Name = "Accountant" };
+var assignRepo = new FakeRoleRepository(assignRole);
+var assignService = new RoleService(assignRepo, new StubUserRepository(assignUser));
+
+await assignService.AssignToUserAsync(assignUser.Id, assignRole.Id);
+Check(assignRepo.AssignCalls == 1, "首次指派應真正寫入");
+await assignService.AssignToUserAsync(assignUser.Id, assignRole.Id);
+Check(assignRepo.AssignCalls == 1, "重複指派應 no-op，不再寫第二次");
+await CheckThrowsAsync(() => assignService.AssignToUserAsync(Guid.NewGuid(), assignRole.Id), "用戶不存在時不可指派");
+await CheckThrowsAsync(() => assignService.AssignToUserAsync(assignUser.Id, Guid.NewGuid()), "角色不存在時不可指派");
+
 Console.WriteLine($"PASS: {checks} identity checks");
 
 /// <summary>Identity.Checks 用的記憶體角色倉庫；只實現 RoleService 用得到的幾個方法。</summary>
 internal sealed class FakeRoleRepository(params Role[] roles) : IRoleRepository
 {
     private readonly List<Role> _roles = [.. roles];
+    private readonly List<(Guid UserId, Guid RoleId)> _assignments = [];
+
+    /// <summary>真正寫入的次數，用來確認重複指派是 no-op。</summary>
+    public int AssignCalls { get; private set; }
 
     public Task<Role?> GetByIdAsync(Guid id, CancellationToken ct = default)
         => Task.FromResult(_roles.FirstOrDefault(role => role.Id == id));
@@ -203,7 +278,14 @@ internal sealed class FakeRoleRepository(params Role[] roles) : IRoleRepository
     }
 
     public Task AssignToUserAsync(Guid userId, Guid roleId, CancellationToken ct = default)
-        => throw new NotSupportedException();
+    {
+        AssignCalls++;
+        _assignments.Add((userId, roleId));
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> HasUserRoleAsync(Guid userId, Guid roleId, CancellationToken ct = default)
+        => Task.FromResult(_assignments.Contains((userId, roleId)));
 
     public Task RemoveFromUserAsync(Guid userId, Guid roleId, CancellationToken ct = default)
         => throw new NotSupportedException();
@@ -225,6 +307,38 @@ internal sealed class FakeUserRepository : IUserRepository
     public Task AddAsync(User user, CancellationToken ct = default) => throw new NotSupportedException();
     public Task UpdateAsync(User user, CancellationToken ct = default) => throw new NotSupportedException();
     public Task DeleteAsync(User user, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<List<string>> GetPermissionsAsync(Guid userId, CancellationToken ct = default)
+        => throw new NotSupportedException();
+}
+
+/// <summary>SecurityStampValidator / UserService 用的記憶體用戶倉庫，只實作被調到的方法。</summary>
+internal sealed class StubUserRepository(params User[] users) : IUserRepository
+{
+    private readonly List<User> _users = [.. users];
+
+    public Task<User?> GetByIdAsync(Guid id, CancellationToken ct = default)
+        => Task.FromResult(_users.FirstOrDefault(user => user.Id == id));
+
+    public Task<User?> GetByUsernameAsync(string username, CancellationToken ct = default)
+        => Task.FromResult(_users.FirstOrDefault(user => user.Username == username));
+
+    public Task<(List<User> Items, int Total)> ListAsync(int page, int pageSize, CancellationToken ct = default)
+        => Task.FromResult((_users.Skip((page - 1) * pageSize).Take(pageSize).ToList(), _users.Count));
+
+    public Task AddAsync(User user, CancellationToken ct = default)
+    {
+        _users.Add(user);
+        return Task.CompletedTask;
+    }
+
+    public Task UpdateAsync(User user, CancellationToken ct = default) => Task.CompletedTask;
+
+    public Task DeleteAsync(User user, CancellationToken ct = default)
+    {
+        user.IsDeleted = true;
+        return Task.CompletedTask;
+    }
+
     public Task<List<string>> GetPermissionsAsync(Guid userId, CancellationToken ct = default)
         => throw new NotSupportedException();
 }

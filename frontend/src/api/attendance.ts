@@ -134,10 +134,12 @@ export async function updatePayroll(id: string, payload: PayrollFields): Promise
   return (await request.put(`/attendance/payroll/${id}`, payload)) as PayrollDto
 }
 
-/** 改打卡明細的結果：payrollRows 是這次重算出來的薪酬行數，0 表示沒有涉及計薪的改動。 */
+/** 改打卡明細的結果：payrollRows 是這次重算出來的薪酬行數，0 表示沒有涉及計薪的改動。
+ * warnings 是保存成功但需要提醒的資料異常（例如下班早於上班），不影響保存。 */
 export interface PunchUpdateResult {
   punch: PunchDto
   payrollRows: number
+  warnings: string[]
 }
 
 export async function updatePunch(id: string, payload: PunchFields): Promise<PunchUpdateResult> {
@@ -278,6 +280,8 @@ export interface CardSyncResult {
   siteDictId: string
   addedRecords: number
   rows: CardPayrollRow[]
+  /** 導入成功但需要提醒的資料異常（例如下班早於上班），不影響導入。 */
+  warnings: string[]
 }
 
 /** 把識別結果導入打卡明細（員工、地盤由使用者選），並重算該員工該月的薪酬表；前提是已標記為已核對。 */

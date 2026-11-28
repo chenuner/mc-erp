@@ -31,10 +31,15 @@ public sealed class FileService(ErpDbContext db, IFileStorage storage, ICurrentU
     /// <summary>按分組篩選的寫法：type=group:Accounting 代表整個分組（分組本身不是字典項，沒有 id）。</summary>
     public const string GroupPrefix = "group:";
 
-    public async Task<FileItem> 上传Async(Guid type, string originalName, string contentType, long sizeBytes, Stream content, CancellationToken ct = default)
+    public async Task<FileItem> 上传Async(Guid type, string originalName, string contentType, long sizeBytes, Stream content, CancellationToken ct = default,
+        bool allowDisabledType = false)
     {
         ct = context.HttpContext?.RequestAborted ?? ct;
-        var dict = await dictService.EnsureEnabledAsync(type, null, "請選擇有效且啟用的文件類別", ct);
+        // allowDisabledType：會計票據換原圖時沿用它原本的分類。分類停用後不該再被新文件選中，
+        // 但既有票據連「換一張圖」都做不到是死路（ReceiptService.AttachImageAsync）。
+        var dict = allowDisabledType
+            ? await dictService.GetByIdAsync(type, ct) ?? throw new InvalidOperationException("請選擇有效且啟用的文件類別")
+            : await dictService.EnsureEnabledAsync(type, null, "請選擇有效且啟用的文件類別", ct);
         if (!FileTypeGroups.Contains(dict.GroupName)) throw new InvalidOperationException("這個分組不能當文件類別");
         if (dict.GroupName == "Accounting" && !user.IsInRole("Admin")) throw new UnauthorizedAccessException();
 

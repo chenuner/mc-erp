@@ -13,5 +13,8 @@ public sealed class User : AuditableEntity
     /// <summary>受保護帳號：唯一的主管理員，不可刪除、不可停用、不可移除 Admin 角色。</summary>
     public bool IsProtected { get; set; }
 
+    /// <summary>登錄憑據版本：改密碼、停用、刪除時換一個，舊 token 立刻失效（見 SecurityStampValidator）。</summary>
+    public string SecurityStamp { get; set; } = "";
+
     public List<UserRole> UserRoles { get; set; } = [];
 }

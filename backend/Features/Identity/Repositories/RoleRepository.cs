@@ -49,6 +49,9 @@ public sealed class RoleRepository(ErpDbContext db) : IRoleRepository
         await db.SaveChangesAsync(ct);
     }
 
+    public Task<bool> HasUserRoleAsync(Guid userId, Guid roleId, CancellationToken ct = default)
+        => db.UserRoles.AnyAsync(x => x.UserId == userId && x.RoleId == roleId, ct);
+
     public async Task RemoveFromUserAsync(Guid userId, Guid roleId, CancellationToken ct = default)
     {
         var ur = await db.UserRoles.FirstOrDefaultAsync(x => x.UserId == userId && x.RoleId == roleId, ct);

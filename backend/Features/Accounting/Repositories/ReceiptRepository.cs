@@ -80,20 +80,31 @@ public sealed class ReceiptRepository(ErpDbContext db, IHttpContextAccessor cont
     public async Task<(List<ReceiptListItem> Items, int Total, ReceiptTotals Totals)> ListAsync(
         ReceiptFilter filter, int page, int pageSize)
     {
-        var total = await Filtered(filter).CountAsync(Token);
         var pageQuery = Filtered(filter).AsNoTracking()
             .OrderByDescending(receipt => receipt.ReceiptDate).ThenByDescending(receipt => receipt.Id)
             .Skip((page - 1) * pageSize).Take(pageSize);
         var items = await ProjectList(pageQuery).ToListAsync(Token);
-        // 合計按整份篩選結果算，不受分頁影響；幣種分開，HKD / CNY / USD 不會加在一起
-        var amounts = await Filtered(filter).AsNoTracking()
-            .Where(receipt => receipt.Amount != null)
-            .GroupBy(receipt => receipt.CurrencyCode)
-            .Select(group => new ReceiptCurrencyTotal(group.Key, group.Count(), group.Sum(receipt => receipt.Amount) ?? 0m))
+        // 筆數和合計必須是同一份資料算出來的：分兩次查，中間有人新增票據就會出現
+        // 「合計張數比總數多」的負數 MissingAmount。所以按（幣種 × 是否填金額）一次聚合，
+        // 總數、未填金額張數、各幣種合計全部從同一次查詢拆出來。
+        var buckets = await Filtered(filter).AsNoTracking()
+            .GroupBy(receipt => new { receipt.CurrencyCode, HasAmount = receipt.Amount != null })
+            .Select(group => new
+            {
+                group.Key.CurrencyCode,
+                group.Key.HasAmount,
+                Count = group.Count(),
+                Sum = group.Sum(receipt => receipt.Amount) ?? 0m
+            })
             .ToListAsync(Token);
+        var total = buckets.Sum(bucket => bucket.Count);
+        var missingAmount = buckets.Where(bucket => !bucket.HasAmount).Sum(bucket => bucket.Count);
         // 未填幣種的排最後，其餘按幣種字母序，合計行順序穩定
-        amounts = amounts.OrderBy(item => item.CurrencyCode is null).ThenBy(item => item.CurrencyCode, StringComparer.Ordinal).ToList();
-        return (items, total, new ReceiptTotals(amounts, total - amounts.Sum(item => item.Count)));
+        var amounts = buckets.Where(bucket => bucket.HasAmount)
+            .Select(bucket => new ReceiptCurrencyTotal(bucket.CurrencyCode, bucket.Count, bucket.Sum))
+            .OrderBy(item => item.CurrencyCode is null).ThenBy(item => item.CurrencyCode, StringComparer.Ordinal)
+            .ToList();
+        return (items, total, new ReceiptTotals(amounts, missingAmount));
     }
 
     /// <summary>導出 ZIP 用：只查目錄名和原圖大小，不整行拉。</summary>
@@ -142,7 +153,7 @@ public sealed class ReceiptRepository(ErpDbContext db, IHttpContextAccessor cont
         await db.SaveChangesAsync(Token);
     }
 
-    public Task<bool> IsFileReferencedAsync(Guid id) => db.Receipts.IgnoreQueryFilters().AnyAsync(receipt => receipt.FileItemId == id, Token);
+    public Task<bool> IsFileReferencedAsync(Guid id) => db.Receipts.AnyAsync(receipt => receipt.FileItemId == id, Token);
 
     public async Task<bool> StartRecognitionAsync(Receipt receipt)
     {

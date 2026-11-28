@@ -180,6 +180,7 @@ User ─┬─ UserRole ── Role ── RolePermission ── Permission
 - **UserRole** — 用戶-角色多對多
 - **RolePermission** — 角色-權限多對多
 - **JWT** — 登錄後簽發，包含角色和權限信息
+- **Token 撤銷（SecurityStamp）** — JWT 簽出去就收不回，所以 token 帶 `sstamp` claim（= `User.SecurityStamp`），jwt 認證事件在**每個已認證請求**回資料庫比對：帳號不存在／已停用／stamp 不同則 `context.Fail` → 401。換 stamp 的時機：重設密碼、停用或啟用用戶、刪除用戶；只改 email／顯示名不動 stamp。舊格式（無 `sstamp`）的 token 一律拒絕。代價是每請求一次按主鍵查詢，`identity_users` 很小可以接受；長期若嫌貴再加 refresh token 或分佈式快取。
 - **身份展示** — `sub` 是用戶 ID，不用作姓名。前端 `username` 讀取名字聲明（兼容 `ClaimTypes.Name` 的完整 URI）；`displayName` 優先讀取 JWT 的 `display_name`，未設顯示名或使用舊令牌時回退到用戶名。JWT payload 按 UTF-8 解碼，僅供展示，不代替後端驗證。顯示名變更後需重新登錄取得新令牌。
 - **CurrentUser 上下文** — 通過 ASP.NET Core 的 ClaimsPrincipal 獲取，業務代碼直接用
 - **登錄限流** — `POST /api/identity/login` 是全系統最貴的計算（Argon2id 每次約 300ms CPU），必須限流：按客戶端 IP 分桶，20 次/分鐘、固定窗口，超額回 `429` + ProblemDetails + `Retry-After`（策略定義在 `Common/Security/LoginRateLimit`）。客戶端 IP 由 `Common/Http/ClientIpForwarding` 解析 `X-Forwarded-For`：生產環境是「宿主 nginx → web nginx → backend」兩跳，兩層都用 `$proxy_add_x_forwarded_for` 追加，故取最後 2 項（`ForwardLimit = 2`）；客戶端自己塞的值只會落在最左邊，取不到，偽造無效。沒有這層轉換時 `RemoteIpAddress` 永遠是 127.0.0.1，全站會共用同一個桶。

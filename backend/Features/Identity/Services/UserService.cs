@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using MC.Erp.Common.Security;
 using MC.Erp.Features.Identity.Entities;
 using MC.Erp.Features.Identity.Repositories;
@@ -17,7 +18,8 @@ public sealed class UserService(IUserRepository userRepo, IPasswordHasher hasher
             Username = username,
             PasswordHash = hasher.Hash(password),
             Email = email,
-            DisplayName = displayName
+            DisplayName = displayName,
+            SecurityStamp = NewSecurityStamp()
         };
 
         await userRepo.AddAsync(user, ct);
@@ -36,7 +38,12 @@ public sealed class UserService(IUserRepository userRepo, IPasswordHasher hasher
 
         if (email is not null) user.Email = email;
         if (displayName is not null) user.DisplayName = displayName;
-        if (isActive is not null) user.IsActive = isActive.Value;
+        if (isActive is not null && isActive.Value != user.IsActive)
+        {
+            user.IsActive = isActive.Value;
+            // 停用／啟用都要換 stamp：停用時踢掉在線會話，啟用後也不讓停用期間的舊 token 復活
+            user.SecurityStamp = NewSecurityStamp();
+        }
 
         await userRepo.UpdateAsync(user, ct);
         return user;
@@ -52,6 +59,7 @@ public sealed class UserService(IUserRepository userRepo, IPasswordHasher hasher
         if (user.IsProtected)
             throw new InvalidOperationException("主管理員帳號不可刪除");
 
+        user.SecurityStamp = NewSecurityStamp();
         await userRepo.DeleteAsync(user, ct);
         return true;
     }
@@ -69,7 +77,11 @@ public sealed class UserService(IUserRepository userRepo, IPasswordHasher hasher
             return false;
 
         user.PasswordHash = hasher.Hash(newPassword);
+        user.SecurityStamp = NewSecurityStamp();
         await userRepo.UpdateAsync(user, ct);
         return true;
     }
+
+    /// <summary>換一個新的憑據版本，令所有已簽發的 token 失效。</summary>
+    private static string NewSecurityStamp() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
 }

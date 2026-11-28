@@ -29,12 +29,15 @@ public static class AttendanceRules
 
     /// <summary>
     /// 一列明細換成一筆打卡記錄：上班取上午上班（缺就用下午上班），下班取下午下班（缺就用上午下班）。
-    /// 卡上是香港時間，存庫一律換成 UTC；下班早於上班代表跨過午夜，往後推一天。
+    /// 卡上是香港時間，存庫一律換成 UTC。**下班早於上班也照原樣存**，不在這裡推日期：
+    /// 卡上沒有日期，加一天只是猜；識別錯一個數字就會被「合理化」成跨夜（例如 17:05 讀成 07:05 變成 22 小時）。
+    /// 由同步結果回一句提醒，讓使用者自己決定要不要把下班日期改成次日。
     /// 加班時數另計到 <see cref="AttendanceRecord.OvertimeHours"/>，不影響上下班時間。
     /// 職位和地盤一起寫進明細，薪酬表再按這兩個欄位分組出多行。
+    /// <paramref name="sourceScanId"/> 記下來源考勤卡，重新同步時只替換自己導入的那批。
     /// </summary>
     public static AttendanceRecord ToRecord(int year, int month, AttendanceCardPunch punch, Guid workerId,
-        Guid siteDictId, Guid? positionDictId)
+        Guid siteDictId, Guid? positionDictId, Guid sourceScanId)
     {
         var start = punch.AmIn ?? punch.PmIn ?? punch.OtIn
             ?? throw new InvalidOperationException($"第 {punch.Day} 日沒有任何打卡時間");
@@ -42,8 +45,6 @@ public static class AttendanceRules
 
         var clockIn = HongKong(year, month, punch.Day, start);
         DateTime? clockOut = end is { } value ? HongKong(year, month, punch.Day, value) : null;
-        // 上班時間比下班時間晚，只可能是跨過午夜（例如加班到凌晨），加一天才符合「下班晚於上班」
-        if (clockOut is { } endTime && endTime < clockIn) clockOut = endTime.AddDays(1);
 
         return new AttendanceRecord
         {
@@ -55,7 +56,8 @@ public static class AttendanceRules
             OvertimeHours = OvertimeHoursOf(punch),
             // 考勤卡只有打卡時間，沒有假期資訊，所以導入的明細一律不是勞工假
             IsLaborLeave = false,
-            Remark = ImportedRemark
+            Remark = ImportedRemark,
+            SourceScanId = sourceScanId
         };
     }
 
@@ -121,5 +123,5 @@ public static class AttendanceRules
         new DateTime(year, month, day, time.Hour, time.Minute, 0, DateTimeKind.Utc) - HongKongOffset;
 
     /// <summary>金額一律四捨五入到 2 位小數，和資料庫的 decimal(18,2) 對齊。</summary>
-    private static decimal Money(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
+    private static decimal Money(decimal value) => Math.Round(value, 2, MidpointRounding.ToEven);
 }

@@ -316,7 +316,8 @@ internal static class IntegrationChecks
                 Check(again.StatusCode == HttpStatusCode.NotFound, "deleting missing receipt rejected");
 
             var jwt = configuration.GetSection("Jwt").Get<JwtOptions>()!;
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", new JwtTokenGenerator(Options.Create(jwt)).Generate(Guid.NewGuid(), "check-worker", ["Worker"], []));
+            // 這個 token 只為驗證 403（角色門檻），不進資料庫比對 stamp，隨便給個版本值即可
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", new JwtTokenGenerator(Options.Create(jwt)).Generate(Guid.NewGuid(), "check-worker", ["Worker"], [], "integration-check-stamp"));
             using (var denied = await client.GetAsync("accounting/receipts")) Check(denied.StatusCode == HttpStatusCode.Forbidden, "worker Accounting rejected");
             using (var denied = await client.GetAsync($"storage/files/{first.FileItemId!.Value}/download")) Check(denied.StatusCode == HttpStatusCode.Forbidden, "worker Storage bypass rejected");
             filtered = await Get("storage/files");

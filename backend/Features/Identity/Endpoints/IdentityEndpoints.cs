@@ -145,9 +145,9 @@ public static class IdentityEndpoints
 // DTOs
 public sealed record LoginRequest([Required] string Username, [Required] string Password);
 public sealed record LoginResponse(string Token);
-public sealed record CreateUserRequest([Required] string Username, [Required] string Password, string? Email, string? DisplayName);
+public sealed record CreateUserRequest([Required] string Username, [Required, MinLength(8, ErrorMessage = "密碼至少 8 個字元")] string Password, string? Email, string? DisplayName);
 public sealed record UpdateUserRequest(string? Email, string? DisplayName, bool? IsActive);
-public sealed record ResetPasswordRequest([Required] string NewPassword);
+public sealed record ResetPasswordRequest([Required, MinLength(8, ErrorMessage = "密碼至少 8 個字元")] string NewPassword);
 public sealed record CreateRoleRequest([Required] string Name, string? Description);
 public sealed record UpdateRoleRequest(string? Name, string? Description);
 public sealed record UserDto(Guid Id, string Username, string? Email, string? DisplayName, bool IsActive, bool IsProtected, List<string> Roles);

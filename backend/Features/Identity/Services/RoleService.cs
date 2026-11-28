@@ -65,7 +65,19 @@ public sealed class RoleService(IRoleRepository roleRepo, IUserRepository userRe
         => roleRepo.GetRoleNamesAsync(userId, ct);
 
     public async Task AssignToUserAsync(Guid userId, Guid roleId, CancellationToken ct = default)
-        => await roleRepo.AssignToUserAsync(userId, roleId, ct);
+    {
+        // 先查存在：不查就寫入會產生孤兒 UserRole 列，或者撞 (UserId, RoleId) 唯一索引變成 500
+        if (await userRepo.GetByIdAsync(userId, ct) is null)
+            throw new InvalidOperationException("用戶不存在");
+        if (await roleRepo.GetByIdAsync(roleId, ct) is null)
+            throw new InvalidOperationException("角色不存在");
+
+        // 已經指派過就當作成功（no-op），重複點按不會報錯
+        if (await roleRepo.HasUserRoleAsync(userId, roleId, ct))
+            return;
+
+        await roleRepo.AssignToUserAsync(userId, roleId, ct);
+    }
 
     public async Task RemoveFromUserAsync(Guid userId, Guid roleId, CancellationToken ct = default)
     {

@@ -28,6 +28,7 @@
 - 金額缺失時，從識別文字裡找「合計 / 總計 / TOTAL」等標籤後面的金額兜底：同一行優先，其次下一行的整行純數字；固定給 0.5 置信度並標記人工複核。只認明確的總額字眼，避免誤抓日期、電話或相機浮水印。
 - 只保存及回傳票據欄位（商戶、日期、金額、幣種、票據號碼）與置信度；Azure 原始結果（pages / words / polygon）不入庫、不回前端，`OcrResultJson` 存的是識別建議本身。
 - 僅 Admin 操作；會計圖片不能經通用 Storage 接口繞過權限或刪除。票據可經會計接口刪除（原圖一併清理），刪除不可復原。識別失敗保留原圖並可重試，識別結果不會覆寫票據欄位。
+- 票據是**硬刪除**（`db.Receipts.Remove`，直接刪行）：會計憑證錄錯就重錄，不留刪除痕跡，所以沒有 `HasQueryFilter`／`IgnoreQueryFilters()`，`IsDeleted` 對票據永遠是 false、不參與任何查詢。金額一律用**銀行家捨入**（`decimal.Round(x, 2)`，中間值進偶數），OCR 出來的金額和薪酬表口徑一致。
 - 識別期間 `OcrStatus` 為 `Processing`；成功為 `Succeeded`。任何異常（含未列舉的 SDK / JSON 例外）都在同一請求內收尾為 `Failed`，`OcrError` 寫入可讀原因並截斷到 255 字，另記 warning 日誌；不允許票據停在 `Processing`（3 分鐘後過期可重試只作兜底）。
 
 ---
