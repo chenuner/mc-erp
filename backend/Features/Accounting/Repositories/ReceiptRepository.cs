@@ -155,6 +155,12 @@ public sealed class ReceiptRepository(ErpDbContext db, IHttpContextAccessor cont
 
     public Task<bool> IsFileReferencedAsync(Guid id) => db.Receipts.AnyAsync(receipt => receipt.FileItemId == id, Token);
 
+    /// <summary>這張圖被票據引用時的識別狀態；沒被任何票據引用就回 null。</summary>
+    public Task<string?> FileOcrStatusAsync(Guid fileId) =>
+        db.Receipts.Where(receipt => receipt.FileItemId == fileId)
+            .Select(receipt => receipt.OcrStatus)
+            .FirstOrDefaultAsync(Token);
+
     public async Task<bool> StartRecognitionAsync(Receipt receipt)
     {
         var staleBefore = DateTime.UtcNow.AddMinutes(-3);

@@ -42,6 +42,19 @@ export async function uploadFile(type: string, file: File): Promise<FileDto> {
   })) as FileDto
 }
 
+/**
+ * 用壓縮後的低清圖替換文件內容：後端只換這筆記錄的內容，id 不變，
+ * 票據原圖、考勤卡的引用都還指得到。
+ */
+export async function compressFile(id: string, image: File): Promise<FileDto> {
+  const form = new FormData()
+  form.append('image', image)
+  return (await request.post(`/storage/files/${id}/compress`, form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 60000,
+  })) as FileDto
+}
+
 export async function downloadFile(id: string, fileName: string): Promise<void> {
   const res = await request.get(`/storage/files/${id}/download`, { responseType: 'blob' })
   const url = URL.createObjectURL(res as unknown as Blob)

@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using MC.Erp.Common.Files;
 using MC.Erp.Common.Security;
 using MC.Erp.Data;
 using MC.Erp.Features.Storage.Entities;
@@ -172,6 +173,46 @@ public sealed class FileService(ErpDbContext db, IFileStorage storage, ICurrentU
         file.Type = dict.Id;
         file.TypeDict = dict;
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// 用低清圖替換文件內容（文件庫的「壓縮」）。保留同一個 FileItem id：
+    /// 票據原圖、考勤卡記的都是這個 id，換內容不用動任何關聯。
+    /// </summary>
+    public async Task<FileItem> 压缩Async(Guid id, IFormFile image, CancellationToken ct = default)
+    {
+        ct = context.HttpContext?.RequestAborted ?? ct;
+        var file = await db.FileItems.Include(f => f.TypeDict)
+                       .FirstOrDefaultAsync(f => f.Id == id && !f.IsDeleted, ct)
+                   ?? throw new InvalidOperationException("文件不存在");
+        if (file.TypeDict?.GroupName == "Accounting" && !user.IsInRole("Admin")) throw new UnauthorizedAccessException();
+        if (!file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("只有圖片可以壓縮");
+        // 識別進行中不接受換圖：OCR 可能讀到換到一半或換完的低清圖，等它結束再說
+        if (await accounting.OcrStatusAsync(id) == "Processing") throw new InvalidOperationException("這張圖正在識別，請稍後再壓縮");
+
+        await using var stream = image.OpenReadStream();
+        // 檔頭判定會把流還原到開頭，SaveAsync 直接接著讀
+        var contentType = await ImageContent.DetectAsync(stream, ct)
+                          ?? throw new InvalidOperationException("請上傳 JPEG 或 PNG 圖片");
+        var saved = await storage.SaveAsync(stream, image.FileName, ct);
+        var storedName = await DeduplicateAsync(saved.StoredName, saved.Md5, ct);
+
+        var previous = file.StoredName;
+        file.StoredName = storedName;
+        file.Md5 = saved.Md5;
+        file.ContentType = contentType;
+        file.SizeBytes = image.Length;
+        // 壓縮輸出一定是 JPEG，副檔名跟著改，下載回來才不會帶著 .png 卻打不開
+        if (contentType == "image/jpeg") file.OriginalName = Path.ChangeExtension(file.OriginalName, ".jpg");
+        await db.SaveChangesAsync(ct);
+
+        // 舊內容可能被別筆記錄共用（MD5 去重），沒人用了才刪磁盤文件
+        if (previous != storedName)
+        {
+            var stillUsed = await db.FileItems.AsNoTracking().AnyAsync(other => other.StoredName == previous, ct);
+            if (!stillUsed) await storage.DeleteAsync(previous, ct);
+        }
+        return file;
     }
 
     public async Task<Stream> 打包Async(IReadOnlyList<(Guid FileId, string Path)> entries)

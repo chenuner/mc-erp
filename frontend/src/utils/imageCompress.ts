@@ -257,10 +257,10 @@ export const SUPER_RECEIPT_MAX_EDGE = 2400
 export const SUPER_RECEIPT_MIN_QUALITY = 0.55
 
 /**
- * 票據「超級壓縮」：不管原圖多大都重新編碼成 JPEG（長邊 2400、目標 400 KB）。
- * 這是「已識別票據」的歸檔圖，人眼看得清、OCR 不再要求精度；調用方負責告知風險。
+ * 低清歸檔：不管原圖多大都重新編碼成 JPEG（長邊 2400、目標 400 KB）。
+ * 票據「超級壓縮」與文件庫「壓縮」共用；OCR 不再要求精度時才用，調用方負責告知風險。
  */
-export async function superCompressReceipt(file: Blob, name: string): Promise<File> {
+export async function superCompressImage(file: Blob, name: string): Promise<File> {
   const decoded = await decodeImage(file)
   try {
     const target = fitDimensions(decoded.width, decoded.height, SUPER_RECEIPT_MAX_EDGE)

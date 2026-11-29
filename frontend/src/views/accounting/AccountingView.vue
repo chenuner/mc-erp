@@ -4,7 +4,7 @@ import { ElLoading, ElMessage, ElMessageBox, type FormInstance, type FormRules }
 import AppIcon from '@/components/AppIcon.vue'
 import ImageCropDialog from '@/components/ImageCropDialog.vue'
 import DictTreeSelect from '@/components/DictTreeSelect.vue'
-import { MAX_UPLOAD_BYTES, superCompressReceipt } from '@/utils/imageCompress'
+import { MAX_UPLOAD_BYTES, superCompressImage } from '@/utils/imageCompress'
 import { dictText } from '@/utils/dicts'
 import { useAuthStore } from '@/stores/auth'
 import { listSysDictsByGroup, type SysDictDto } from '@/api/system'
@@ -295,7 +295,7 @@ async function superCompress() {
   const overlay = ElLoading.service({ fullscreen: true, lock: true, text: '正在壓縮原圖…' })
   try {
     const original = await receiptImage(receipt.id)
-    const compressed = await superCompressReceipt(original, receipt.fileName ?? 'receipt.jpg')
+    const compressed = await superCompressImage(original, receipt.fileName ?? 'receipt.jpg')
     if (compressed.size >= original.size) {
       ElMessage.info(`這張原圖已經夠小（${formatSize(original.size)}），無需壓縮`)
       return

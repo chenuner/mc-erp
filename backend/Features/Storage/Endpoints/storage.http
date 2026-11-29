@@ -38,3 +38,15 @@ Authorization: Bearer {{token}}
 ### 刪除（軟刪除；被會計票據引用的圖片不能刪）
 DELETE {{baseUrl}}/api/storage/files/{{fileId}}
 Authorization: Bearer {{token}}
+
+### 壓縮：用低清 JPEG 原地替換內容，id 不變（票據原圖、考勤卡的引用照舊）
+POST {{baseUrl}}/api/storage/files/{{fileId}}/compress
+Authorization: Bearer {{token}}
+Content-Type: multipart/form-data; boundary=----mc-erp
+
+------mc-erp
+Content-Disposition: form-data; name="image"; filename="compressed.jpg"
+Content-Type: image/jpeg
+
+< ./compressed.jpg
+------mc-erp--

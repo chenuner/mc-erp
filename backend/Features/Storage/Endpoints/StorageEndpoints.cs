@@ -27,6 +27,10 @@ public static class StorageEndpoints
         // 內容尋址：同 MD5 的物理文件唯一（上傳已去重），前端用它做快取
         group.MapGet("/files/by-md5/{md5}/download", DownloadFileByMd5Async).RequireAuthorization();
         group.MapDelete("/files/{id:guid}", DeleteFileAsync).RequireAuthorization();
+        // 用低清圖替換文件內容（保留 id，票據/考勤卡的關聯不變）
+        group.MapPost("/files/{id:guid}/compress", CompressFileAsync)
+            .DisableAntiforgery()
+            .RequireAuthorization();
     }
 
     private static async Task<Ok<PagedResult<FileDto>>> ListFilesAsync(
@@ -64,6 +68,25 @@ public static class StorageEndpoints
         await using var stream = file.OpenReadStream();
         var item = await svc.上传Async(type, file.FileName, file.ContentType, file.Length, stream, ct);
         return TypedResults.Created($"/api/storage/files/{item.Id}", FileDto.From(item));
+    }
+
+    private static async Task<Results<Ok<FileDto>, ValidationProblem>> CompressFileAsync(
+        Guid id, IFormFile image, FileService svc, CancellationToken ct)
+    {
+        if (image.Length == 0)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["image"] = ["圖片為空"] });
+        }
+        if (image.Length > UploadLimits.ImageBytes)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["image"] = [$"圖片不可超過 {UploadLimits.ImageBytes / 1024 / 1024} MB"]
+            });
+        }
+
+        var item = await svc.压缩Async(id, image, ct);
+        return TypedResults.Ok(FileDto.From(item));
     }
 
     private static async Task<Results<FileStreamHttpResult, NotFound>> DownloadFileAsync(

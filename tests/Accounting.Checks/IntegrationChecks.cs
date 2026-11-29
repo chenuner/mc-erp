@@ -385,6 +385,69 @@ internal static class IntegrationChecks
             Check(byGroup.GetProperty("total").GetInt32() >= 1 && byGroup.GetProperty("items").EnumerateArray()
                 .All(item => item.GetProperty("type").ValueKind != JsonValueKind.Null), "storage list filters by a whole group");
 
+            // 文件庫「壓縮」：只換一個 FileItem 的內容，id 不變，票據原圖、考勤卡的引用不受影響
+            var pngPlus = png.Concat(new byte[] { 0, 1, 2, 3 }).ToArray();
+            string storageFileId;
+            using (var seedForm = new MultipartFormDataContent())
+            {
+                var seed = new ByteArrayContent(pngPlus);
+                seed.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+                seedForm.Add(seed, "file", "scan.png");
+                using var stored = await client.PostAsync($"storage/files?type={documentId}", seedForm);
+                stored.EnsureSuccessStatusCode();
+                storageFileId = (await stored.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+            }
+            using (var replaceForm = new MultipartFormDataContent())
+            {
+                replaceForm.Add(new ByteArrayContent(png), "image", "scan.png");
+                using var replaced = await client.PostAsync($"storage/files/{storageFileId}/compress", replaceForm);
+                replaced.EnsureSuccessStatusCode();
+                var file = await replaced.Content.ReadFromJsonAsync<JsonElement>();
+                Check(file.GetProperty("id").GetString() == storageFileId
+                      && file.GetProperty("md5").GetString() == Convert.ToHexStringLower(MD5.HashData(png))
+                      && file.GetProperty("sizeBytes").GetInt64() == png.Length,
+                    "storage compression rewrites content in place");
+            }
+            using (var replacedDownload = await client.GetAsync($"storage/files/{storageFileId}/download"))
+                Check((await replacedDownload.Content.ReadAsByteArrayAsync()).SequenceEqual(png), "storage compression serves the replaced content");
+            using (var textForm = new MultipartFormDataContent())
+            {
+                textForm.Add(new ByteArrayContent([1, 2, 3]), "file", "note.txt");
+                using var text = await client.PostAsync($"storage/files?type={documentId}", textForm);
+                text.EnsureSuccessStatusCode();
+                var textId = (await text.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+                using var rejectForm = new MultipartFormDataContent();
+                rejectForm.Add(new ByteArrayContent(png), "image", "note.png");
+                using var rejectedCompress = await client.PostAsync($"storage/files/{textId}/compress", rejectForm);
+                Check(rejectedCompress.StatusCode == HttpStatusCode.BadRequest, "storage compression rejects non-images");
+            }
+
+            // 票據正在識別時不接受換圖，避免 OCR 讀到換到一半的低清圖
+            await using (var processing = new NpgsqlConnection(isolatedConnection))
+            {
+                await processing.OpenAsync();
+                await using var mark = new NpgsqlCommand(
+                    """UPDATE accounting_receipts SET "OcrStatus" = 'Processing', "OcrStartedAt" = now() WHERE "Id" = @id""",
+                    processing);
+                mark.Parameters.AddWithValue("id", first.Id);
+                await mark.ExecuteNonQueryAsync();
+            }
+            using (var busyForm = new MultipartFormDataContent())
+            {
+                busyForm.Add(new ByteArrayContent(png), "image", "busy.png");
+                using var busy = await client.PostAsync($"storage/files/{first.FileItemId}/compress", busyForm);
+                Check(busy.StatusCode == HttpStatusCode.BadRequest, "storage compression waits for running OCR");
+            }
+            await using (var reset = new NpgsqlConnection(isolatedConnection))
+            {
+                await reset.OpenAsync();
+                await using var clear = new NpgsqlCommand(
+                    """UPDATE accounting_receipts SET "OcrStatus" = 'NotStarted', "OcrStartedAt" = NULL WHERE "Id" = @id""",
+                    reset);
+                clear.Parameters.AddWithValue("id", first.Id);
+                await clear.ExecuteNonQueryAsync();
+            }
+
             using (var disablePending = await client.PutAsJsonAsync($"system/dicts/{pendingId}", new { enabled = false }))
                 Check(disablePending.StatusCode == HttpStatusCode.BadRequest, "pending category cannot be disabled");
             using (var deletePending = await client.DeleteAsync($"system/dicts/{pendingId}"))
@@ -465,7 +528,8 @@ internal static class IntegrationChecks
             using (var deleteEmptyGroup = await client.DeleteAsync($"system/dict-groups/{customGroupId}"))
                 Check(deleteEmptyGroup.StatusCode == HttpStatusCode.NoContent, "empty group can be deleted");
             // 缺檔不再讓整份導出 500：單張缺失寫進 manifest，全部缺失才失敗
-            File.Delete(Directory.GetFiles(temporaryRoot).First());
+            // 清空整個存儲目錄：去重後多筆票據共用同一個物理文件，之前只刪第一個檔案的寫法在多檔時不成立
+            foreach (var storedFile in Directory.GetFiles(temporaryRoot)) File.Delete(storedFile);
             using (var missingImage = await client.GetAsync("accounting/receipts/export"))
             {
                 Check(missingImage.StatusCode == HttpStatusCode.BadRequest, "all originals missing fails the archive");
