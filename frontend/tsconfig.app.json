@@ -4,6 +4,8 @@
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
     "types": ["vite/client"],
     "allowArbitraryExtensions": true,
+    // scripts/check-crop.ts 用 Node 原生型別剝離直接 import src，相對 import 必須帶 .ts
+    "allowImportingTsExtensions": true,
     "paths": {
       "@/*": ["./src/*"]
     },

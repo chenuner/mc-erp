@@ -6,11 +6,9 @@ using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
-using MC.Erp.Common.Security;
 using MC.Erp.Features.Accounting.Endpoints;
 using MC.Erp.Features.Accounting.Services;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Options;
 using Npgsql;
 
 internal static class IntegrationChecks
@@ -200,6 +198,32 @@ internal static class IntegrationChecks
             using (var removedOriginal = await client.GetAsync($"storage/files/{previousOriginal}/download"))
                 Check(removedOriginal.StatusCode == HttpStatusCode.NotFound, "replaced original removed");
 
+            // 超級壓縮：只換圖、不清識別結果；沒識別過的票據狀態保持 NotStarted
+            async Task<ReceiptResponse> Compress(Guid receiptId, byte[] bytes)
+            {
+                using var form = new MultipartFormDataContent();
+                var image = new ByteArrayContent(bytes);
+                image.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+                form.Add(image, "file", "super.png");
+                using var response = await client.PostAsync($"accounting/receipts/{receiptId}/image/compress", form);
+                if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Compress: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+                return (await response.Content.ReadFromJsonAsync<ReceiptResponse>())!;
+            }
+            var beforeCompress = second.FileItemId;
+            second = await Compress(second.Id, png);
+            Check(second.FileItemId != beforeCompress, "super compression replaces the original");
+            Check(second.OcrStatus == "NotStarted", "super compression keeps the OCR state");
+            using (var compressedImage = await client.GetAsync($"accounting/receipts/{second.Id}/image"))
+                Check((await compressedImage.Content.ReadAsByteArrayAsync()).SequenceEqual(png), "compressed original is served");
+            using (var compressedAway = await client.GetAsync($"storage/files/{beforeCompress}/download"))
+                Check(compressedAway.StatusCode == HttpStatusCode.NotFound, "super compression removes the previous original");
+            using (var noOriginalForm = new MultipartFormDataContent())
+            {
+                noOriginalForm.Add(new ByteArrayContent(png), "file", "no-original.png");
+                using var noOriginal = await client.PostAsync($"accounting/receipts/{manual.Id}/image/compress", noOriginalForm);
+                Check(noOriginal.StatusCode == HttpStatusCode.BadRequest, "super compression without an original is rejected");
+            }
+
             async Task<ReceiptResponse> Save(ReceiptResponse receipt, Guid category, DateOnly date)
             {
                 var request = new UpdateReceiptRequest(receipt.Version, receipt.DocumentTypeDictId,
@@ -315,10 +339,20 @@ internal static class IntegrationChecks
             using (var again = await client.DeleteAsync($"accounting/receipts/{doomed.Id}"))
                 Check(again.StatusCode == HttpStatusCode.NotFound, "deleting missing receipt rejected");
 
-            var jwt = configuration.GetSection("Jwt").Get<JwtOptions>()!;
-            // 這個 token 只為驗證 403（角色門檻），不進資料庫比對 stamp，隨便給個版本值即可
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", new JwtTokenGenerator(Options.Create(jwt)).Generate(Guid.NewGuid(), "check-worker", ["Worker"], [], "integration-check-stamp"));
-            using (var denied = await client.GetAsync("accounting/receipts")) Check(denied.StatusCode == HttpStatusCode.Forbidden, "worker Accounting rejected");
+            // 真的登錄一個 Worker：合成的 token 沒有資料庫 SecurityStamp，會被驗證器拒成 401
+            const string workerPassword = "Worker@12345";
+            var worker = await Post("identity/users", new { username = "check-worker", password = workerPassword });
+            var workerRoleId = (await Get("identity/roles")).GetProperty("items").EnumerateArray()
+                .Single(role => role.GetProperty("name").GetString() == "Worker").GetProperty("id").GetGuid();
+            using (var assigned = await client.PostAsync($"identity/users/{worker.GetProperty("id").GetGuid()}/roles/{workerRoleId}", null))
+                assigned.EnsureSuccessStatusCode();
+            using (var workerLogin = await client.PostAsJsonAsync("identity/login", new { username = "check-worker", password = workerPassword }))
+            {
+                workerLogin.EnsureSuccessStatusCode();
+                var workerToken = (await workerLogin.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
+                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", workerToken);
+            }
+            using (var denied = await client.GetAsync("accounting/receipts")) Check(denied.StatusCode == HttpStatusCode.Forbidden, $"worker Accounting rejected ({denied.StatusCode})");
             using (var denied = await client.GetAsync($"storage/files/{first.FileItemId!.Value}/download")) Check(denied.StatusCode == HttpStatusCode.Forbidden, "worker Storage bypass rejected");
             filtered = await Get("storage/files");
             Check(filtered.GetProperty("items").GetArrayLength() == 0 && filtered.GetProperty("total").GetInt32() == 0,
@@ -364,6 +398,8 @@ internal static class IntegrationChecks
             using (var disabled = await client.PutAsJsonAsync($"system/dicts/{materialId}", new { enabled = false })) disabled.EnsureSuccessStatusCode();
             filtered = await Get("accounting/receipts");
             Check(filtered.GetProperty("total").GetInt32() == 3, "disabled category history retained");
+            using (var enableMaterial = await client.PutAsJsonAsync($"system/dicts/{materialId}", new { enabled = true }))
+                enableMaterial.EnsureSuccessStatusCode();
             using (var deleteDictOne = await client.DeleteAsync($"system/dicts/{dictOneId}")) deleteDictOne.EnsureSuccessStatusCode();
             using (var deleteDictTwo = await client.DeleteAsync($"system/dicts/{dictTwoId}")) deleteDictTwo.EnsureSuccessStatusCode();
             // 多層結構：<上級>.<流水> 識別碼、自引用禁止、有下級不能刪
@@ -428,9 +464,13 @@ internal static class IntegrationChecks
                 enableParent.EnsureSuccessStatusCode();
             using (var deleteEmptyGroup = await client.DeleteAsync($"system/dict-groups/{customGroupId}"))
                 Check(deleteEmptyGroup.StatusCode == HttpStatusCode.NoContent, "empty group can be deleted");
+            // 缺檔不再讓整份導出 500：單張缺失寫進 manifest，全部缺失才失敗
             File.Delete(Directory.GetFiles(temporaryRoot).First());
             using (var missingImage = await client.GetAsync("accounting/receipts/export"))
-                Check(missingImage.StatusCode == HttpStatusCode.InternalServerError, "missing original fails entire archive");
+            {
+                Check(missingImage.StatusCode == HttpStatusCode.BadRequest, "all originals missing fails the archive");
+                Check((await missingImage.Content.ReadAsStringAsync()).Contains("全部不存在"), "all-missing error explains the cause");
+            }
             Console.WriteLine($"PASS: {count} isolated PostgreSQL/API/ZIP checks");
         }
         finally

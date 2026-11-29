@@ -1,12 +1,24 @@
 /**
- * 票據裁剪工具的純函數檢查（不依賴 DOM / Canvas）。
+ * 票據裁剪 + 圖片壓縮的純函數檢查（不依賴 DOM / Canvas）。
  * 跑法：pnpm -C frontend run check
  *
- * 用 Node 24 的原生 TypeScript 型別剝離直接 import src/utils/cropImage.ts，
+ * 用 Node 24 的原生 TypeScript 型別剝離直接 import src/utils/*.ts，
  * 不改前端建置設定、不引入測試框架（specs/tech-stack.md 沒有的依賴不能用）。
  */
 import assert from 'node:assert/strict'
 import { clampRect, croppedFileName, fitRatio, initialRect, toSourceRect, MAX_UPLOAD_BYTES } from '../src/utils/cropImage.ts'
+import { detectInkRect } from '../src/utils/receiptDetect.ts'
+import {
+  CARD_TARGET_BYTES,
+  fitDimensions,
+  isCompressibleJpeg,
+  RECEIPT_TARGET_BYTES,
+  STORAGE_MAX_EDGE,
+  STORAGE_TARGET_BYTES,
+  SUPER_RECEIPT_MAX_EDGE,
+  SUPER_RECEIPT_MIN_QUALITY,
+  SUPER_RECEIPT_TARGET_BYTES,
+} from '../src/utils/imageCompress.ts'
 
 let checks = 0
 const check = (condition: boolean, message: string) => {
@@ -54,5 +66,58 @@ check(croppedFileName('IMG_0001.HEIC.jpg') === 'IMG_0001.HEIC.jpg', 'croppedFile
 check(croppedFileName('scan.png') === 'scan.jpg', 'croppedFileName switches to .jpg')
 check(croppedFileName('  ') === 'receipt.jpg', 'croppedFileName falls back to receipt.jpg')
 check(MAX_UPLOAD_BYTES === 4 * 1024 * 1024, 'MAX_UPLOAD_BYTES matches the backend limit')
+
+// fitDimensions：等比縮到長邊上限，不放大、不縮到 0
+check(JSON.stringify(fitDimensions(4000, 3000, 2560)) === '{"width":2560,"height":1920}', 'fitDimensions fits the long edge')
+check(JSON.stringify(fitDimensions(3000, 4000, 2560)) === '{"width":1920,"height":2560}', 'fitDimensions handles portrait photos')
+check(fitDimensions(1000, 800, 2560).width === 1000, 'fitDimensions never upscales')
+check(JSON.stringify(fitDimensions(4000, 3000)) === '{"width":4000,"height":3000}', 'fitDimensions keeps the size without maxEdge')
+const thin = fitDimensions(1, 10000, 2560)
+check(thin.width === 1 && thin.height === 2560, 'fitDimensions never goes below one pixel')
+
+// 壓縮參數：每一檔都留了餘量，最嚴的 4 MB 上限在後端
+check(RECEIPT_TARGET_BYTES < MAX_UPLOAD_BYTES && CARD_TARGET_BYTES < MAX_UPLOAD_BYTES,
+  'compression targets stay under the backend upload limit')
+check(STORAGE_TARGET_BYTES < CARD_TARGET_BYTES && STORAGE_MAX_EDGE > 1920,
+  'library photos are compressed hardest, attendance cards keep their pixels')
+check(isCompressibleJpeg('image/jpeg') && isCompressibleJpeg('image/jpg') && !isCompressibleJpeg('image/png'),
+  'only JPEG photos get re-encoded in the library')
+
+// 超級壓縮：歸檔圖比上傳目標更小，但仍在人眼可讀的範圍
+check(SUPER_RECEIPT_TARGET_BYTES < RECEIPT_TARGET_BYTES && SUPER_RECEIPT_TARGET_BYTES < SUPER_RECEIPT_MAX_EDGE * 200,
+  'super compression is smaller than the upload target')
+check(SUPER_RECEIPT_MIN_QUALITY <= 0.6 && SUPER_RECEIPT_MAX_EDGE >= 2000,
+  'super compression keeps enough pixels for a readable archive copy')
+
+// 自動框選：合成「木桌 + 白紙 + 深色表格線」，框要落在紙內、蓋住整塊內容
+function paperPhoto(width: number, height: number) {
+  const data = new Uint8ClampedArray(width * height * 4)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const onPaper = x >= 20 && x < 100 && y >= 25 && y < 140
+      let level = onPaper ? 238 : 150 + ((x * 37 + y * 13) % 17)
+      if (onPaper && y >= 40 && y < 130 && (y - 40) % 9 === 0 && x >= 30 && x < 90) level = 40
+      const offset = (y * width + x) * 4
+      data[offset] = level
+      data[offset + 1] = level
+      data[offset + 2] = level
+      data[offset + 3] = 255
+    }
+  }
+  return { data, width, height }
+}
+
+const ink = detectInkRect(paperPhoto(120, 160))
+check(ink !== null, 'detectInkRect finds the printed block on a paper photo')
+if (ink) {
+  check(ink.x >= 20 && ink.y >= 25 && ink.x + ink.width <= 100 && ink.y + ink.height <= 145,
+    'detectInkRect stays inside the paper instead of the whole photo')
+  check(ink.width >= 45 && ink.height >= 70, 'detectInkRect keeps the whole printed block')
+}
+check(detectInkRect({ data: new Uint8ClampedArray(80 * 80 * 4).fill(255), width: 80, height: 80 }) === null,
+  'detectInkRect leaves a blank page alone')
+const dark = new Uint8ClampedArray(80 * 80 * 4).fill(60)
+check(detectInkRect({ data: dark, width: 80, height: 80 }) === null,
+  'detectInkRect leaves a photo without paper alone')
 
 console.log(`PASS: ${checks} crop checks (no DOM)`)

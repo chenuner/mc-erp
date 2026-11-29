@@ -5,6 +5,7 @@ import AppIcon from '@/components/AppIcon.vue'
 import DictTreeSelect from '@/components/DictTreeSelect.vue'
 import { type SysDictDto, type SysDictGroupDto } from '@/api/system'
 import { dictText } from '@/utils/dicts'
+import { compressStorageImage } from '@/utils/imageCompress'
 import {
   deleteFile,
   downloadFile,
@@ -126,12 +127,15 @@ async function confirmUpload() {
   if (uploadDisabled.value) return
   uploading.value = true
   let ok = 0
+  let savedBytes = 0
   const failed: string[] = []
   try {
     for (const f of uploadFileList.value) {
       if (!f.raw) continue
       try {
-        await uploadFile(uploadType.value, f.raw)
+        const prepared = await prepareUpload(f.raw)
+        savedBytes += Math.max(0, f.raw.size - prepared.size)
+        await uploadFile(uploadType.value, prepared)
         ok++
       } catch {
         /* 單個失敗繼續後面的；具體原因由攔截器提示 */
@@ -145,7 +149,7 @@ async function confirmUpload() {
     }
 
     if (ok > 0 && failed.length === 0) {
-      ElMessage.success(`${ok} 個文件上傳成功`)
+      ElMessage.success(`${ok} 個文件上傳成功${compressionNote(savedBytes)}`)
       uploadDialog.value = false
     } else if (ok > 0) {
       ElMessage.warning(`${ok} 個成功，${failed.length} 個失敗：${failed.join('、')}`)
@@ -157,6 +161,20 @@ async function confirmUpload() {
   } finally {
     uploading.value = false
   }
+}
+
+/** 照片上傳前先在瀏覽器壓縮；壓縮失敗就原樣傳，交給後端上限兜底。 */
+async function prepareUpload(raw: File): Promise<File> {
+  try {
+    return await compressStorageImage(raw)
+  } catch {
+    return raw
+  }
+}
+
+/** 壓縮差額超過 100 KB 才值得報，小圖的差額只會讓人困惑。 */
+function compressionNote(saved: number): string {
+  return saved >= 100 * 1024 ? `（照片已壓縮，省了 ${formatSize(saved)}）` : ''
 }
 
 // ---------- 刪除 / 下載 ----------

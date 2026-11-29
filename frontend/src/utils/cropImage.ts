@@ -3,14 +3,23 @@
  *
  * 純 Canvas + ImageBitmap，不引入任何裁剪庫（specs/tech-stack.md 未列出的依賴不能用）。
  * 流程：解碼（手機照片按 EXIF 自動轉正）→ 產生預覽用的縮圖 → 使用者拉框 →
- * 按原圖像素裁切 → 輸出 JPEG（必要時逐級降質、縮小，保證不超過後端 4 MB 上限）。
+ * 按原圖像素裁切 → 交給 `imageCompress` 一次編碼成 JPEG（目標 1.5 MB）。
+ *
+ * 解碼 / 畫布 / 編碼都在 `imageCompress.ts`：全站只有一個 JPEG 出口，
+ * 所以不存在「裁完再壓一次」的重複壓縮。
  */
 
-/** 後端單圖上限（ReceiptService.CheckImageAsync）；留一點餘量，避免邊界值被拒。 */
-export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024
-const SAFE_UPLOAD_BYTES = MAX_UPLOAD_BYTES - 64 * 1024
-/** 輸出 JPEG 的品質序列：由高到低，第一個塞得進上限的就用。 */
-const QUALITY_STEPS = [0.92, 0.85, 0.75, 0.65, 0.55]
+import {
+  compressCanvas,
+  cropCanvas,
+  decodeImage,
+  drawScaled,
+  fitDimensions,
+  RECEIPT_MIN_QUALITY,
+  RECEIPT_TARGET_BYTES,
+} from './imageCompress.ts'
+
+export { MAX_UPLOAD_BYTES } from './imageCompress.ts'
 
 /** 矩形：x / y / width / height 都用同一套座標系（原圖像素或預覽像素，看呼叫處）。 */
 export interface CropRect {
@@ -85,90 +94,34 @@ export function initialRect(width: number, height: number, ratio: number | null)
   return { x: (width - w) / 2, y: (height - h) / 2, width: w, height: h }
 }
 
-/** 解碼一張圖並轉正；瀏覽器沒有 ImageBitmap 時退回 <img>。 */
-async function decode(file: Blob): Promise<{ width: number; height: number; source: CanvasImageSource }> {
-  if (typeof createImageBitmap === 'function') {
-    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
-    return { width: bitmap.width, height: bitmap.height, source: bitmap }
-  }
-  const url = URL.createObjectURL(file)
-  try {
-    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const element = new Image()
-      element.onload = () => resolve(element)
-      element.onerror = () => reject(new Error('無法讀取圖片'))
-      element.src = url
-    })
-    return { width: image.naturalWidth, height: image.naturalHeight, source: image }
-  } finally {
-    URL.revokeObjectURL(url)
-  }
-}
-
-function paint(source: CanvasImageSource, width: number, height: number, maxEdge: number) {
-  const scale = Math.min(1, maxEdge / Math.max(1, width, height))
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(width * scale))
-  canvas.height = Math.max(1, Math.round(height * scale))
-  const context = canvas.getContext('2d')
-  if (!context) throw new Error('瀏覽器不支援圖片裁剪')
-  context.imageSmoothingQuality = 'high'
-  context.drawImage(source, 0, 0, canvas.width, canvas.height)
-  return canvas
-}
-
 /**
  * 讀入使用者選的圖片：回傳轉正後的原圖尺寸與預覽縮圖。
  * 手機原圖可能上萬像素，預覽一律縮到 previewMaxEdge 以內；真正落盤時只渲染使用者框住的區域。
  */
 export async function loadImage(file: Blob, previewMaxEdge = 1280): Promise<LoadedImage> {
-  const { width, height, source } = await decode(file)
+  const decoded = await decodeImage(file)
+  const preview = fitDimensions(decoded.width, decoded.height, previewMaxEdge)
   return {
-    bitmap: source as ImageBitmap,
-    width,
-    height,
-    preview: paint(source, width, height, previewMaxEdge),
+    // dialog 收尾會呼叫 bitmap.close()；現代瀏覽器都走 createImageBitmap 分支
+    bitmap: decoded.source as ImageBitmap,
+    width: decoded.width,
+    height: decoded.height,
+    preview: drawScaled(decoded.source, decoded.width, decoded.height, preview.width, preview.height),
   }
-}
-
-function canvasToBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('圖片輸出失敗')), 'image/jpeg', quality)
-  })
-}
-
-/** 逐級降質，仍超過上限就縮小尺寸重試；保證回傳 ≤ 後端上限。 */
-async function encode(source: HTMLCanvasElement): Promise<Blob> {
-  let canvas = source
-  for (let attempt = 0; attempt < 8; attempt++) {
-    for (const quality of QUALITY_STEPS) {
-      const blob = await canvasToBlob(canvas, quality)
-      if (blob.size <= SAFE_UPLOAD_BYTES) return blob
-    }
-    const longer = Math.max(canvas.width, canvas.height)
-    // 尺寸按 0.85 縮（像素約 0.72 倍），一般 1–2 輪就夠
-    if (longer <= 1200) break
-    canvas = paint(canvas, canvas.width, canvas.height, Math.round(longer * 0.85))
-  }
-  throw new Error('圖片過大，裁剪後仍超過 4 MB，請縮小裁剪範圍')
 }
 
 /**
- * 按原圖像素座標裁切並輸出 JPEG（先填白底，PNG 透明區域不會變黑）。
- * rect 超出邊界會自動夾回；輸出保證 ≤ MAX_UPLOAD_BYTES。
+ * 按原圖像素座標裁切，直接輸出壓好的 JPEG（先填白底，PNG 透明區域不會變黑）。
+ * rect 超出邊界會自動夾回；輸出保證 ≤ RECEIPT_TARGET_BYTES。
  */
 export async function cropImage(image: LoadedImage, rect: CropRect): Promise<CropResult> {
   const area = clampRect(rect, image.width, image.height)
-  const canvas = document.createElement('canvas')
-  canvas.width = area.width
-  canvas.height = area.height
-  const context = canvas.getContext('2d')
-  if (!context) throw new Error('瀏覽器不支援圖片裁剪')
-  context.fillStyle = '#ffffff'
-  context.fillRect(0, 0, area.width, area.height)
-  context.imageSmoothingQuality = 'high'
-  context.drawImage(image.bitmap, area.x, area.y, area.width, area.height, 0, 0, area.width, area.height)
-  return { blob: await encode(canvas), width: area.width, height: area.height }
+  const canvas = cropCanvas(image.bitmap, area.x, area.y, area.width, area.height, true)
+  const encoded = await compressCanvas(canvas, {
+    targetBytes: RECEIPT_TARGET_BYTES,
+    minQuality: RECEIPT_MIN_QUALITY,
+  })
+  return { blob: encoded.blob, width: encoded.width, height: encoded.height }
 }
 
 /** 裁切結果的檔名：沿用原檔名，副檔名改成 .jpg（輸出是 JPEG）。 */

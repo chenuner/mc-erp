@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using MC.Erp.Common.Files;
 using MC.Erp.Common.Infrastructure.Ocr;
 using MC.Erp.Features.Accounting.Entities;
 using MC.Erp.Features.Accounting.Repositories;
@@ -67,6 +68,24 @@ public sealed class ReceiptService(ReceiptRepository repo, FileService files, Sy
         var receipt = await FindTrackedAsync(id);
         if (receipt.OcrStatus == "Processing" && receipt.OcrStartedAt > DateTime.UtcNow.AddMinutes(-3))
             throw new InvalidOperationException("識別進行中，請稍後再更換原圖");
+        return await SwapImageAsync(receipt, image, keepOcr: false);
+    }
+
+    /// <summary>
+    /// 用壓縮版原圖替換，保留已完成的識別結果（超級壓縮）。
+    /// 數據已經識別下來才壓，之後若重新識別會用這張低清圖，準確度可能下降。
+    /// </summary>
+    public async Task<ReceiptDetail> CompressImageAsync(Guid id, IFormFile image)
+    {
+        var receipt = await FindTrackedAsync(id);
+        if (receipt.FileItemId is null) throw new InvalidOperationException("這張票據還沒有原圖，無需壓縮");
+        if (receipt.OcrStatus == "Processing" && receipt.OcrStartedAt > DateTime.UtcNow.AddMinutes(-3))
+            throw new InvalidOperationException("識別進行中，請稍後再壓縮原圖");
+        return await SwapImageAsync(receipt, image, keepOcr: true);
+    }
+
+    private async Task<ReceiptDetail> SwapImageAsync(Receipt receipt, IFormFile image, bool keepOcr)
+    {
         var mime = await CheckImageAsync(image);
         var previous = receipt.FileItemId;
         await using var upload = image.OpenReadStream();
@@ -74,11 +93,14 @@ public sealed class ReceiptService(ReceiptRepository repo, FileService files, Sy
             allowDisabledType: true);
         receipt.FileItemId = file.Id;
         receipt.FileItem = file;
-        receipt.OcrStatus = "NotStarted";
-        receipt.OcrError = null;
-        receipt.OcrResultJson = null;
-        receipt.OcrText = null;
-        receipt.OcrStartedAt = null;
+        if (!keepOcr)
+        {
+            receipt.OcrStatus = "NotStarted";
+            receipt.OcrError = null;
+            receipt.OcrResultJson = null;
+            receipt.OcrText = null;
+            receipt.OcrStartedAt = null;
+        }
         try { await repo.SaveAsync(receipt); }
         catch
         {
@@ -92,7 +114,7 @@ public sealed class ReceiptService(ReceiptRepository repo, FileService files, Sy
             try { await files.删除Async(old); }
             catch (Exception cleanup) { logger.LogWarning(cleanup, "Receipt image replacement cleanup failed for {FileId}", old); }
         }
-        return await FindAsync(id);
+        return await FindAsync(receipt.Id);
     }
 
     /// <summary>刪除票據並清理原圖；端點已限定管理員。</summary>
@@ -117,13 +139,11 @@ public sealed class ReceiptService(ReceiptRepository repo, FileService files, Sy
 
     private static async Task<string> CheckImageAsync(IFormFile image)
     {
-        if (image.Length == 0 || image.Length > 4 * 1024 * 1024) throw new InvalidOperationException("圖片須介乎 1 byte 至 4 MB");
+        if (image.Length == 0 || image.Length > UploadLimits.ImageBytes)
+            throw new InvalidOperationException($"圖片須介乎 1 byte 至 {UploadLimits.ImageBytes / 1024 / 1024} MB");
         await using var stream = image.OpenReadStream();
-        var header = new byte[32];
-        var read = await stream.ReadAsync(header);
-        return read >= 3 && header[0] == 255 && header[1] == 216 && header[2] == 255 ? "image/jpeg"
-            : read >= 8 && header.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ? "image/png"
-            : throw new InvalidOperationException("第一版請使用 JPEG 或 PNG 圖片");
+        return await ImageContent.DetectAsync(stream)
+            ?? throw new InvalidOperationException("第一版請使用 JPEG 或 PNG 圖片");
     }
 
     private static void CheckModel(string value)

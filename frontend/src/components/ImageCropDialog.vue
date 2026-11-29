@@ -2,8 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import AppIcon from '@/components/AppIcon.vue'
-import { cropImage, fitRatio, initialRect, loadImage, MAX_UPLOAD_BYTES, toJpegFile, toSourceRect,
+import { cropImage, fitRatio, initialRect, loadImage, toJpegFile, toSourceRect,
   type CropRect, type LoadedImage } from '@/utils/cropImage'
+import { detectInkRect } from '@/utils/receiptDetect'
+import { RECEIPT_TARGET_BYTES } from '@/utils/imageCompress'
 
 /**
  * 通用圖片裁剪對話框：給定一張圖，拉框裁出需要的部分，回傳裁好的 JPEG File。
@@ -79,7 +81,7 @@ const resultSize = computed(() => {
   const scale = current.width / current.shownWidth
   return `${Math.round(rect.width * scale)} × ${Math.round(rect.height * scale)} px`
 })
-const limitText = `輸出 JPEG，上限 ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} MB`
+const limitText = `輸出 JPEG，自動壓到約 ${(RECEIPT_TARGET_BYTES / 1024 / 1024).toFixed(1)} MB`
 
 /** 按容器寬度排版預覽，並把縮圖畫到畫布上；首屏和視窗縮放都走這裡。 */
 async function layout() {
@@ -109,9 +111,46 @@ function applyRatio() {
 }
 
 function show(image: LoadedImage, blob: Blob) {
-  state.value = { ...image, blob, shownWidth: 1, shownHeight: 1 }
-  Object.assign(rect, initialRect(image.preview.width, image.preview.height, ratio.value))
-  void layout()
+  state.value = { ...image, blob, shownWidth: image.preview.width, shownHeight: image.preview.height }
+  return (async () => {
+    await layout()
+    const current = state.value
+    if (!current) return
+    // 初框按「畫布顯示尺寸」算，而不是原圖像素，否則框會大於畫面
+    Object.assign(rect, initialRect(current.shownWidth, current.shownHeight, ratio.value))
+    await snapToPaper()
+  })()
+}
+
+/**
+ * 按白紙 + 深色字的規律自動框住票據，省得每次手拉；找不到就保留目前的框。
+ * 縮到 640px 以內再判斷，夠認字也夠快。
+ */
+async function snapToPaper(announce = false) {
+  const current = state.value
+  if (!current || !visible.value) return
+  const scale = Math.min(1, 640 / Math.max(current.width, current.height))
+  const width = Math.max(1, Math.round(current.width * scale))
+  const height = Math.max(1, Math.round(current.height * scale))
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) return
+  context.drawImage(current.bitmap, 0, 0, width, height)
+  const found = detectInkRect(context.getImageData(0, 0, width, height))
+  if (!found) {
+    if (announce) ElMessage.info('沒有找到明顯的票據邊框，請手動拉框')
+    return
+  }
+  const shownScale = current.shownWidth / width
+  Object.assign(rect, fitRatio({
+    x: found.x * shownScale,
+    y: found.y * shownScale,
+    width: found.width * shownScale,
+    height: found.height * shownScale,
+  }, ratio.value, current.shownWidth, current.shownHeight))
+  if (announce) ElMessage.success('已自動框選票據範圍，可再微調')
 }
 
 function release() {
@@ -126,7 +165,7 @@ async function load(source: Blob | null) {
   if (!source) return
   loading.value = true
   try {
-    show(await loadImage(source), source)
+    await show(await loadImage(source), source)
   } catch (exception) {
     error.value = exception instanceof Error ? exception.message : '無法讀取圖片'
   } finally {
@@ -218,7 +257,7 @@ async function rotate() {
     context.drawImage(source, -source.width / 2, -source.height / 2)
     const blob = await new Promise<Blob>((resolve, reject) =>
       rotated.toBlob(result => result ? resolve(result) : reject(new Error('圖片輸出失敗')), 'image/jpeg', 0.95))
-    show(await loadImage(blob), blob)
+    await show(await loadImage(blob), blob)
   } catch (exception) {
     ElMessage.error(exception instanceof Error ? exception.message : '旋轉失敗')
   } finally {
@@ -282,10 +321,11 @@ onBeforeUnmount(() => {
           @change="(value: string | number | boolean | undefined) => setRatio(value as number | null)">
           <el-radio-button v-for="item in ratios" :key="String(item.value)" :value="item.value">{{ item.label }}</el-radio-button>
         </el-radio-group>
+        <el-button size="small" :disabled="busy || loading || !state" @click="snapToPaper(true)">自動框選</el-button>
         <el-button size="small" :disabled="busy || loading || !state" @click="rotate"><AppIcon name="refresh-cw" :size="14" />旋轉 90°</el-button>
         <span class="crop-meta">{{ resultSize }} · {{ limitText }}</span>
       </div>
-      <p class="crop-tip">拖曳框內可移動，拖曳四角 / 四邊可調整大小；框外的部分不會上傳。</p>
+      <p class="crop-tip">已按白紙自動框選票據，不準時拖曳四角 / 四邊微調；拖曳框內可移動，框外的部分不會上傳。</p>
     </div>
     <template #footer>
       <el-button :disabled="busy" @click="visible = false">取消</el-button>

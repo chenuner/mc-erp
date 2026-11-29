@@ -1,5 +1,6 @@
 using MC.Erp.Common;
 using MC.Erp.Common.Errors;
+using MC.Erp.Common.Files;
 using MC.Erp.Features.Storage.Entities;
 using MC.Erp.Features.Storage.Services;
 using MC.Erp.Features.System.Entities;
@@ -10,9 +11,6 @@ namespace MC.Erp.Features.Storage.Endpoints;
 
 public static class StorageEndpoints
 {
-    /// <summary>通用文件上傳上限，與 Nginx 的 client_max_body_size 對齊；收據／考勤卡圖片另有更小的限制。</summary>
-    private const long MaxUploadBytes = 20L * 1024 * 1024;
-
     public static void MapStorageEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/storage").WithTags("Storage");
@@ -55,9 +53,12 @@ public static class StorageEndpoints
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["file"] = ["文件為空"] });
         }
-        if (file.Length > MaxUploadBytes)
+        if (file.Length > UploadLimits.FileBytes)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["file"] = ["文件不可超過 20 MB"] });
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["file"] = [$"文件不可超過 {UploadLimits.FileBytes / 1024 / 1024} MB"]
+            });
         }
 
         await using var stream = file.OpenReadStream();
