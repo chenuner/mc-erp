@@ -12,6 +12,7 @@ import {
 } from '@/api/attendance'
 import DictTreeSelect from '@/components/DictTreeSelect.vue'
 import { dictText } from '@/utils/dicts'
+import { compressAttendanceCard, MAX_UPLOAD_BYTES } from '@/utils/imageCompress'
 import type { SysDictDto } from '@/api/system'
 import type { OcrField } from '@/api/accounting'
 
@@ -773,8 +774,8 @@ function pickCard(event: Event) {
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
-  if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 4 * 1024 * 1024 || file.size === 0) {
-    ElMessage.warning('請選擇不超過 4 MB 的 JPEG / PNG 圖片')
+  if (!['image/jpeg', 'image/png'].includes(file.type) || file.size === 0) {
+    ElMessage.warning('請選擇 JPEG / PNG 圖片；HEIC 請先轉成 JPEG 或直接重拍')
     return
   }
   void scanCard(file)
@@ -786,7 +787,13 @@ async function scanCard(file: File) {
   // 識別要等 Azure（可能幾十秒），用全螢幕遮罩讓使用者知道還在跑、不要重複點上傳
   const overlay = ElLoading.service({ fullscreen: true, lock: true, text: '考勤卡識別中，請稍候…' })
   try {
-    const [scan] = await Promise.all([scanAttendanceCard(file), ensureOptions()])
+    // 先壓到 2 MB 以內：只降質量、不縮像素，OCR 的小字不能糊
+    const upload = await compressAttendanceCard(file).catch(() => file)
+    if (upload === file && file.size > MAX_UPLOAD_BYTES) {
+      ElMessage.error(`圖片超過 ${MAX_UPLOAD_BYTES / 1024 / 1024} MB 且壓縮失敗，請重拍`)
+      return
+    }
+    const [scan] = await Promise.all([scanAttendanceCard(upload), ensureOptions()])
     const rows = scan.card.records.filter(hasTime)
     if (scan.card.needsReview) {
       const names = scan.card.reviewFields.map(name => cardLabels[name] ?? name).join('、')

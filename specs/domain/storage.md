@@ -17,7 +17,10 @@
   - `GET /api/storage/files/{id}/download` —— 按記錄取，**元數據（檔名、ContentType）一定屬於這筆記錄**；
   - `GET /api/storage/files/by-md5/{md5}/download` —— 內容尋址，去重後同一摘要的物理文件唯一，回最早上傳那一筆的元數據。
   - 前端預覽**按 id 取圖、按 MD5 做快取鍵**：同內容只下載一份、只快取一份，同時檔名和 ContentType 永遠正確。
-- 通用上傳每個檔案上限 **20 MB**（`StorageEndpoints.MaxUploadBytes`），超過回 400 驗證錯誤；票據與考勤卡各自的 4 MB 限制在對應 Service，兩者不衝突。
+- 上傳上限只有一處：`Common/Files/UploadLimits.cs`。`FileBytes` = **20 MB**（通用文件，與 Nginx `client_max_body_size` 對齊），超限回 400 驗證錯誤；`ImageBytes` = **4 MB**（票據原圖、考勤卡，由各自 Service 檢查）。前端 `frontend/src/utils/imageCompress.ts` 的 `MAX_UPLOAD_BYTES` 必須跟 `ImageBytes` 一致（`cropImage.ts` 原樣轉出，老 import 不必改）。
+- 上傳前**一律先在前端壓縮**（`frontend/src/utils/imageCompress.ts`，純 Canvas，零依賴）：票據裁剪後壓到約 1.5 MB（質量下限 0.8）；考勤卡只降質量、**不縮像素**，目標 2 MB（OCR 小字優先）；文件庫只壓 JPEG 照片，長邊 2560、目標 600 KB，PNG / PDF / Office 原樣通過。全站只有 `compressCanvas` 一個 JPEG 出口，已達標的原圖不解碼、不重編，不會二次壓縮；壓縮失敗就原樣上傳，由後端 4 MB 上限兜底。
+- 已入庫的圖片可以在文件庫操作列按「壓縮」（`compressArchiveImage`：長邊 2400、目標 400 KB；票據詳情頁**不再**提供壓縮按鈕，統一從這裡維護）→ `POST /api/storage/files/{id}/compress`：後端**原地換內容、id 不變**，票據原圖與考勤卡的引用照舊；`Md5` / `SizeBytes` / `ContentType` 一起更新，舊物理文件沒有其他記錄共用才刪。只允許內容是圖片的記錄，非圖片回 400。這是「歸檔低清版」，壓縮後再識別只用低清圖，前端確認框會先警告（考勤卡、未識別的票據尤其）；票據正在識別（`OcrStatus = Processing`）時後端直接 400，避免 OCR 讀到換到一半的圖。
+- 圖片類型一律看**檔頭**（`Common/Files/ImageContent.cs`），只認 JPEG / PNG，不看副檔名、也不信瀏覽器給的 Content-Type；票據與考勤卡共用同一套判定，不要再各寫一份。
 - 文件類別引用系統字典（`FileItem.Type`），但只認**白名單分組** `FileService.FileTypeGroups`（支出分類、票據類型、地盤分類、考勤卡圖片）。其他分組（職位分類、驗證分組）不能當文件類別，上傳會被拒——新增一類文件就在白名單加一個分組代碼。
 - 類別選項由 `GET /api/storage/types` 提供（白名單分組 + 其字典項，含停用項），前端不再拉整份字典。
 - 列表篩選：`type=<字典項 id>` 連同整棵子樹（子樹按 `ParentId` 走）；`type=group:<分組代碼>` 代表整個分組（分組在另一張表，沒有字典項 id）；不傳即全部。層級與停用規則見 [system-dict.md](system-dict.md)。

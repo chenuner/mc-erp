@@ -4,6 +4,13 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
+    $running = Get-Process -Name MC.Erp -ErrorAction SilentlyContinue
+    if ($running) {
+        $pids = ($running | ForEach-Object Id) -join ', '
+        Write-Host "後端 MC.Erp 正在運行（PID $pids），Debug 建置會鎖住 MC.Erp.exe。請先關閉後端再跑 check.ps1。" -ForegroundColor Red
+        exit 1
+    }
+
     Write-Host '==> Docs check' -ForegroundColor Cyan
     & (Join-Path $PSScriptRoot 'check-docs.ps1')
 

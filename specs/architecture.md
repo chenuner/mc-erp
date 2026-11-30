@@ -80,6 +80,7 @@ backend/
 ├── appsettings.json            # 配置
 ├── Common/                     # 公共基礎設施
 │   ├── Domain/                 # 基類：Entity / AuditableEntity
+│   ├── Files/                  # 上傳上限（UploadLimits）+ 圖片檔頭判定（ImageContent）
 │   ├── Infrastructure/Ocr/     # IOcrService / 共用 Document Intelligence client / 考勤卡解析
 │   ├── Security/               # JWT / 密碼哈希 / 當前用戶上下文
 │   └── SeedData.cs             # 啟動時遷移 + 初始管理員
@@ -118,7 +119,7 @@ frontend/
 │   ├── views/                  # 頁面
 │   ├── stores/                 # Pinia stores
 │   ├── router/                 # 路由
-│   ├── utils/                  # 工具函數（dicts.ts / cropImage.ts）
+│   ├── utils/                  # 工具函數（dicts.ts / cropImage.ts / imageCompress.ts / receiptDetect.ts）
 │   ├── composables/            # 組合式函數
 │   ├── assets/                 # 靜態資源
 │   ├── App.vue

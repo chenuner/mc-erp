@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using MC.Erp.Common.Files;
 using MC.Erp.Common.Infrastructure.Ocr;
 using MC.Erp.Features.Accounting.Entities;
 using MC.Erp.Features.Accounting.Repositories;
@@ -92,7 +93,7 @@ public sealed class ReceiptService(ReceiptRepository repo, FileService files, Sy
             try { await files.删除Async(old); }
             catch (Exception cleanup) { logger.LogWarning(cleanup, "Receipt image replacement cleanup failed for {FileId}", old); }
         }
-        return await FindAsync(id);
+        return await FindAsync(receipt.Id);
     }
 
     /// <summary>刪除票據並清理原圖；端點已限定管理員。</summary>
@@ -117,13 +118,11 @@ public sealed class ReceiptService(ReceiptRepository repo, FileService files, Sy
 
     private static async Task<string> CheckImageAsync(IFormFile image)
     {
-        if (image.Length == 0 || image.Length > 4 * 1024 * 1024) throw new InvalidOperationException("圖片須介乎 1 byte 至 4 MB");
+        if (image.Length == 0 || image.Length > UploadLimits.ImageBytes)
+            throw new InvalidOperationException($"圖片須介乎 1 byte 至 {UploadLimits.ImageBytes / 1024 / 1024} MB");
         await using var stream = image.OpenReadStream();
-        var header = new byte[32];
-        var read = await stream.ReadAsync(header);
-        return read >= 3 && header[0] == 255 && header[1] == 216 && header[2] == 255 ? "image/jpeg"
-            : read >= 8 && header.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ? "image/png"
-            : throw new InvalidOperationException("第一版請使用 JPEG 或 PNG 圖片");
+        return await ImageContent.DetectAsync(stream)
+            ?? throw new InvalidOperationException("第一版請使用 JPEG 或 PNG 圖片");
     }
 
     private static void CheckModel(string value)

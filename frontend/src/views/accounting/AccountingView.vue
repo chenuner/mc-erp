@@ -4,12 +4,12 @@ import { ElLoading, ElMessage, ElMessageBox, type FormInstance, type FormRules }
 import AppIcon from '@/components/AppIcon.vue'
 import ImageCropDialog from '@/components/ImageCropDialog.vue'
 import DictTreeSelect from '@/components/DictTreeSelect.vue'
-import { MAX_UPLOAD_BYTES } from '@/utils/cropImage'
+import { MAX_UPLOAD_BYTES } from '@/utils/imageCompress'
 import { dictText } from '@/utils/dicts'
 import { useAuthStore } from '@/stores/auth'
 import { listSysDictsByGroup, type SysDictDto } from '@/api/system'
-import { accountingStatus, listReceipts, getReceipt, createReceipt, attachReceiptImage, recognizeReceipt,
-  updateReceipt, deleteReceipt, receiptImage, exportReceiptImages, downloadBlob, type ReceiptDto,
+import { accountingStatus, listReceipts, getReceipt, createReceipt, attachReceiptImage,
+  recognizeReceipt, updateReceipt, deleteReceipt, receiptImage, exportReceiptImages, downloadBlob, type ReceiptDto,
   type ReceiptQuery, type ReceiptTotals, type UpdateReceipt, type OcrSuggestion } from '@/api/accounting'
 
 const auth = useAuthStore()

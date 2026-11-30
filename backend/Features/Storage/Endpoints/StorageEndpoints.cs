@@ -1,5 +1,6 @@
 using MC.Erp.Common;
 using MC.Erp.Common.Errors;
+using MC.Erp.Common.Files;
 using MC.Erp.Features.Storage.Entities;
 using MC.Erp.Features.Storage.Services;
 using MC.Erp.Features.System.Entities;
@@ -10,9 +11,6 @@ namespace MC.Erp.Features.Storage.Endpoints;
 
 public static class StorageEndpoints
 {
-    /// <summary>通用文件上傳上限，與 Nginx 的 client_max_body_size 對齊；收據／考勤卡圖片另有更小的限制。</summary>
-    private const long MaxUploadBytes = 20L * 1024 * 1024;
-
     public static void MapStorageEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/storage").WithTags("Storage");
@@ -29,6 +27,10 @@ public static class StorageEndpoints
         // 內容尋址：同 MD5 的物理文件唯一（上傳已去重），前端用它做快取
         group.MapGet("/files/by-md5/{md5}/download", DownloadFileByMd5Async).RequireAuthorization();
         group.MapDelete("/files/{id:guid}", DeleteFileAsync).RequireAuthorization();
+        // 用低清圖替換文件內容（保留 id，票據/考勤卡的關聯不變）
+        group.MapPost("/files/{id:guid}/compress", CompressFileAsync)
+            .DisableAntiforgery()
+            .RequireAuthorization();
     }
 
     private static async Task<Ok<PagedResult<FileDto>>> ListFilesAsync(
@@ -55,14 +57,36 @@ public static class StorageEndpoints
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["file"] = ["文件為空"] });
         }
-        if (file.Length > MaxUploadBytes)
+        if (file.Length > UploadLimits.FileBytes)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["file"] = ["文件不可超過 20 MB"] });
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["file"] = [$"文件不可超過 {UploadLimits.FileBytes / 1024 / 1024} MB"]
+            });
         }
 
         await using var stream = file.OpenReadStream();
         var item = await svc.上传Async(type, file.FileName, file.ContentType, file.Length, stream, ct);
         return TypedResults.Created($"/api/storage/files/{item.Id}", FileDto.From(item));
+    }
+
+    private static async Task<Results<Ok<FileDto>, ValidationProblem>> CompressFileAsync(
+        Guid id, IFormFile image, FileService svc, CancellationToken ct)
+    {
+        if (image.Length == 0)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["image"] = ["圖片為空"] });
+        }
+        if (image.Length > UploadLimits.ImageBytes)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["image"] = [$"圖片不可超過 {UploadLimits.ImageBytes / 1024 / 1024} MB"]
+            });
+        }
+
+        var item = await svc.压缩Async(id, image, ct);
+        return TypedResults.Ok(FileDto.From(item));
     }
 
     private static async Task<Results<FileStreamHttpResult, NotFound>> DownloadFileAsync(

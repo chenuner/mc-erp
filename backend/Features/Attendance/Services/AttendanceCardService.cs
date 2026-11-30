@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using MC.Erp.Common;
+using MC.Erp.Common.Files;
 using MC.Erp.Common.Infrastructure.Ocr;
 using MC.Erp.Data;
 using MC.Erp.Features.Attendance.Entities;
@@ -223,12 +224,10 @@ public sealed record CardSyncResult(Guid ScanId, int Year, int Month, Guid Worke
 public sealed class AttendanceCardService(IAttendanceCardOcrService ocr, ErpDbContext db, FileService files,
     SysDictService dicts, AttendanceTableService tables, ILogger<AttendanceCardService> logger)
 {
-    private const int MaxImageBytes = 4 * 1024 * 1024;
     private const string CardTypeGroup = "AttendanceCard";
     private const string CardTypeValue = "card";
     /// <summary>地盤字典分組代碼；和會計票據共用同一份地盤名單（「系統字典 → 地盤分類」）。</summary>
     private const string SiteGroup = "AccountingSiteCategory";
-    private static readonly byte[] PngHeader = [137, 80, 78, 71, 13, 10, 26, 10];
 
     public bool OcrConfigured => ocr.IsConfigured;
 
@@ -484,7 +483,8 @@ public sealed class AttendanceCardService(IAttendanceCardOcrService ocr, ErpDbCo
 
     private static async Task<byte[]> ReadAsync(IFormFile image, CancellationToken ct)
     {
-        if (image.Length is 0 or > MaxImageBytes) throw new InvalidOperationException("圖片須介乎 1 byte 至 4 MB");
+        if (image.Length is 0 or > UploadLimits.ImageBytes)
+            throw new InvalidOperationException($"圖片須介乎 1 byte 至 {UploadLimits.ImageBytes / 1024 / 1024} MB");
         using var buffer = new MemoryStream((int)image.Length);
         await using var stream = image.OpenReadStream();
         await stream.CopyToAsync(buffer, ct);
@@ -493,7 +493,5 @@ public sealed class AttendanceCardService(IAttendanceCardOcrService ocr, ErpDbCo
 
     /// <summary>只認 JPEG / PNG，判斷檔頭不看副檔名，和票據原圖同一套規則。</summary>
     private static string CheckImage(byte[] content) =>
-        content.Length >= 3 && content[0] == 255 && content[1] == 216 && content[2] == 255 ? "image/jpeg"
-        : content.Length >= 8 && content.AsSpan(0, 8).SequenceEqual(PngHeader) ? "image/png"
-        : throw new InvalidOperationException("第一版請使用 JPEG 或 PNG 圖片");
+        ImageContent.Detect(content) ?? throw new InvalidOperationException("第一版請使用 JPEG 或 PNG 圖片");
 }

@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox, type UploadFiles, type UploadInstance, type UploadRequestOptions } from 'element-plus'
+import { ElLoading, ElMessage, ElMessageBox, type UploadFiles, type UploadInstance, type UploadRequestOptions } from 'element-plus'
 import AppIcon from '@/components/AppIcon.vue'
 import DictTreeSelect from '@/components/DictTreeSelect.vue'
 import { type SysDictDto, type SysDictGroupDto } from '@/api/system'
 import { dictText } from '@/utils/dicts'
+import { compressArchiveImage, compressStorageImage, ARCHIVE_TARGET_BYTES } from '@/utils/imageCompress'
 import {
+  compressFile,
   deleteFile,
   downloadFile,
   getFileBlob,
@@ -126,12 +128,15 @@ async function confirmUpload() {
   if (uploadDisabled.value) return
   uploading.value = true
   let ok = 0
+  let savedBytes = 0
   const failed: string[] = []
   try {
     for (const f of uploadFileList.value) {
       if (!f.raw) continue
       try {
-        await uploadFile(uploadType.value, f.raw)
+        const prepared = await prepareUpload(f.raw)
+        savedBytes += Math.max(0, f.raw.size - prepared.size)
+        await uploadFile(uploadType.value, prepared)
         ok++
       } catch {
         /* 單個失敗繼續後面的；具體原因由攔截器提示 */
@@ -145,7 +150,7 @@ async function confirmUpload() {
     }
 
     if (ok > 0 && failed.length === 0) {
-      ElMessage.success(`${ok} 個文件上傳成功`)
+      ElMessage.success(`${ok} 個文件上傳成功${compressionNote(savedBytes)}`)
       uploadDialog.value = false
     } else if (ok > 0) {
       ElMessage.warning(`${ok} 個成功，${failed.length} 個失敗：${failed.join('、')}`)
@@ -159,8 +164,26 @@ async function confirmUpload() {
   }
 }
 
+/** 照片上傳前先在瀏覽器壓縮；壓縮失敗就原樣傳，交給後端上限兜底。 */
+async function prepareUpload(raw: File): Promise<File> {
+  try {
+    return await compressStorageImage(raw)
+  } catch {
+    return raw
+  }
+}
+
+/** 壓縮差額超過 100 KB 才值得報，小圖的差額只會讓人困惑。 */
+function compressionNote(saved: number): string {
+  return saved >= 100 * 1024 ? `（照片已壓縮，省了 ${formatSize(saved)}）` : ''
+}
+
 // ---------- 刪除 / 下載 ----------
 async function removeFile(row: FileDto) {
+  if (compressing.value) {
+    ElMessage.warning('正在壓縮，請稍候再操作')
+    return
+  }
   await ElMessageBox.confirm(`確定刪除文件「${row.originalName}」嗎？物理文件將一併刪除。`, '危險操作', {
     confirmButtonText: '刪除',
     cancelButtonText: '取消',
@@ -183,6 +206,62 @@ async function handleDownload(row: FileDto) {
     await downloadFile(row.id, row.originalName)
   } catch {
     /* 攔截器已提示 */
+  }
+}
+
+// ---------- 壓縮原圖 ----------
+/** 壓縮中鎖住按鈕：同一張圖連點會把已壓過的圖再壓一次，越壓越糊。 */
+const compressing = ref(false)
+
+async function compressRow(row: FileDto) {
+  // 已經接近目標大小的圖再壓一次只會更糊，直接擋掉
+  if (row.sizeBytes <= ARCHIVE_TARGET_BYTES * 1.15) {
+    ElMessage.info('這張已經夠小，不用再壓')
+    return
+  }
+  const group = dicts.value.find((dict) => dict.id === row.type)?.groupName
+  const warning =
+    group === 'AttendanceCard'
+      ? '考勤卡之後重新識別會用這張低清圖，準確度可能下降；已經識別好的資料不受影響。'
+      : group === 'AccountingDocumentType'
+        ? '如果這張票據還沒識別，壓縮後再識別準確度會下降，建議先在票據頁識別完再壓；已識別的結果不受影響。'
+        : '原圖會被低清版替換，無法還原。'
+  try {
+    await ElMessageBox.confirm(`把「${row.originalName}」壓成約 400 KB 並替換原圖？${warning}`, '壓縮原圖', {
+      confirmButtonText: '壓縮',
+      cancelButtonText: '取消',
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+
+  compressing.value = true
+  const loading = ElLoading.service({ lock: true, text: '正在壓縮原圖…', background: 'rgba(15, 23, 42, 0.45)' })
+  try {
+    const original = await getFileBlob(row.id)
+    const compressed = await compressArchiveImage(original, row.originalName)
+    if (compressed.size >= original.size) {
+      ElMessage.info('這張已經夠小，不用再壓')
+      return
+    }
+    const updated = await compressFile(row.id, compressed)
+    // 縮略圖按 id 快取，內容換了要作廢重取
+    const thumbnail = thumbUrls[row.id]
+    if (thumbnail) {
+      URL.revokeObjectURL(thumbnail)
+      delete thumbUrls[row.id]
+    }
+    ElMessage.success(`已壓縮：${formatSize(original.size)} → ${formatSize(updated.sizeBytes)}`)
+    await fetchFiles()
+  } catch (exception) {
+    // 接口錯誤由攔截器提示；本地壓縮失敗（解碼、仍超標）自己說清楚
+    if (!(exception as { isAxiosError?: boolean }).isAxiosError) {
+      ElMessage.error(exception instanceof Error ? exception.message : '壓縮失敗')
+    }
+  } finally {
+    compressing.value = false
+    loading.close()
   }
 }
 
@@ -404,7 +483,7 @@ onMounted(async () => {
             <span class="num">{{ formatDate(row.createdAt) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="160" align="center">
+        <el-table-column label="操作" width="200" align="center">
           <template #default="{ row }">
             <el-button
               v-if="fileTypeInfo(row.contentType, row.originalName).type === 'image'"
@@ -412,8 +491,15 @@ onMounted(async () => {
               type="primary"
               @click="openPreview(row)"
             >預覽</el-button>
+            <el-button
+              v-if="fileTypeInfo(row.contentType, row.originalName).type === 'image'"
+              link
+              type="primary"
+              :disabled="compressing"
+              @click="compressRow(row)"
+            >壓縮</el-button>
             <el-button link type="primary" @click="handleDownload(row)">下載</el-button>
-            <el-button link type="danger" @click="removeFile(row)">刪除</el-button>
+            <el-button link type="danger" :disabled="compressing" @click="removeFile(row)">刪除</el-button>
           </template>
         </el-table-column>
         <template #empty>
@@ -445,8 +531,15 @@ onMounted(async () => {
               <span class="num">{{ formatSize(f.sizeBytes) }}</span>
             </div>
             <div class="card-actions">
+              <el-button
+                v-if="fileTypeInfo(f.contentType, f.originalName).type === 'image'"
+                link
+                type="primary"
+                :disabled="compressing"
+                @click="compressRow(f)"
+              >壓縮</el-button>
               <el-button link type="primary" @click="handleDownload(f)">下載</el-button>
-              <el-button link type="danger" @click="removeFile(f)">刪除</el-button>
+              <el-button link type="danger" :disabled="compressing" @click="removeFile(f)">刪除</el-button>
             </div>
           </div>
         </div>

@@ -6,11 +6,9 @@ using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
-using MC.Erp.Common.Security;
 using MC.Erp.Features.Accounting.Endpoints;
 using MC.Erp.Features.Accounting.Services;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Options;
 using Npgsql;
 
 internal static class IntegrationChecks
@@ -315,10 +313,20 @@ internal static class IntegrationChecks
             using (var again = await client.DeleteAsync($"accounting/receipts/{doomed.Id}"))
                 Check(again.StatusCode == HttpStatusCode.NotFound, "deleting missing receipt rejected");
 
-            var jwt = configuration.GetSection("Jwt").Get<JwtOptions>()!;
-            // 這個 token 只為驗證 403（角色門檻），不進資料庫比對 stamp，隨便給個版本值即可
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", new JwtTokenGenerator(Options.Create(jwt)).Generate(Guid.NewGuid(), "check-worker", ["Worker"], [], "integration-check-stamp"));
-            using (var denied = await client.GetAsync("accounting/receipts")) Check(denied.StatusCode == HttpStatusCode.Forbidden, "worker Accounting rejected");
+            // 真的登錄一個 Worker：合成的 token 沒有資料庫 SecurityStamp，會被驗證器拒成 401
+            const string workerPassword = "Worker@12345";
+            var worker = await Post("identity/users", new { username = "check-worker", password = workerPassword });
+            var workerRoleId = (await Get("identity/roles")).GetProperty("items").EnumerateArray()
+                .Single(role => role.GetProperty("name").GetString() == "Worker").GetProperty("id").GetGuid();
+            using (var assigned = await client.PostAsync($"identity/users/{worker.GetProperty("id").GetGuid()}/roles/{workerRoleId}", null))
+                assigned.EnsureSuccessStatusCode();
+            using (var workerLogin = await client.PostAsJsonAsync("identity/login", new { username = "check-worker", password = workerPassword }))
+            {
+                workerLogin.EnsureSuccessStatusCode();
+                var workerToken = (await workerLogin.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
+                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", workerToken);
+            }
+            using (var denied = await client.GetAsync("accounting/receipts")) Check(denied.StatusCode == HttpStatusCode.Forbidden, $"worker Accounting rejected ({denied.StatusCode})");
             using (var denied = await client.GetAsync($"storage/files/{first.FileItemId!.Value}/download")) Check(denied.StatusCode == HttpStatusCode.Forbidden, "worker Storage bypass rejected");
             filtered = await Get("storage/files");
             Check(filtered.GetProperty("items").GetArrayLength() == 0 && filtered.GetProperty("total").GetInt32() == 0,
@@ -351,6 +359,69 @@ internal static class IntegrationChecks
             Check(byGroup.GetProperty("total").GetInt32() >= 1 && byGroup.GetProperty("items").EnumerateArray()
                 .All(item => item.GetProperty("type").ValueKind != JsonValueKind.Null), "storage list filters by a whole group");
 
+            // 文件庫「壓縮」：只換一個 FileItem 的內容，id 不變，票據原圖、考勤卡的引用不受影響
+            var pngPlus = png.Concat(new byte[] { 0, 1, 2, 3 }).ToArray();
+            string storageFileId;
+            using (var seedForm = new MultipartFormDataContent())
+            {
+                var seed = new ByteArrayContent(pngPlus);
+                seed.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+                seedForm.Add(seed, "file", "scan.png");
+                using var stored = await client.PostAsync($"storage/files?type={documentId}", seedForm);
+                stored.EnsureSuccessStatusCode();
+                storageFileId = (await stored.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+            }
+            using (var replaceForm = new MultipartFormDataContent())
+            {
+                replaceForm.Add(new ByteArrayContent(png), "image", "scan.png");
+                using var replaced = await client.PostAsync($"storage/files/{storageFileId}/compress", replaceForm);
+                replaced.EnsureSuccessStatusCode();
+                var file = await replaced.Content.ReadFromJsonAsync<JsonElement>();
+                Check(file.GetProperty("id").GetString() == storageFileId
+                      && file.GetProperty("md5").GetString() == Convert.ToHexStringLower(MD5.HashData(png))
+                      && file.GetProperty("sizeBytes").GetInt64() == png.Length,
+                    "storage compression rewrites content in place");
+            }
+            using (var replacedDownload = await client.GetAsync($"storage/files/{storageFileId}/download"))
+                Check((await replacedDownload.Content.ReadAsByteArrayAsync()).SequenceEqual(png), "storage compression serves the replaced content");
+            using (var textForm = new MultipartFormDataContent())
+            {
+                textForm.Add(new ByteArrayContent([1, 2, 3]), "file", "note.txt");
+                using var text = await client.PostAsync($"storage/files?type={documentId}", textForm);
+                text.EnsureSuccessStatusCode();
+                var textId = (await text.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+                using var rejectForm = new MultipartFormDataContent();
+                rejectForm.Add(new ByteArrayContent(png), "image", "note.png");
+                using var rejectedCompress = await client.PostAsync($"storage/files/{textId}/compress", rejectForm);
+                Check(rejectedCompress.StatusCode == HttpStatusCode.BadRequest, "storage compression rejects non-images");
+            }
+
+            // 票據正在識別時不接受換圖，避免 OCR 讀到換到一半的低清圖
+            await using (var processing = new NpgsqlConnection(isolatedConnection))
+            {
+                await processing.OpenAsync();
+                await using var mark = new NpgsqlCommand(
+                    """UPDATE accounting_receipts SET "OcrStatus" = 'Processing', "OcrStartedAt" = now() WHERE "Id" = @id""",
+                    processing);
+                mark.Parameters.AddWithValue("id", first.Id);
+                await mark.ExecuteNonQueryAsync();
+            }
+            using (var busyForm = new MultipartFormDataContent())
+            {
+                busyForm.Add(new ByteArrayContent(png), "image", "busy.png");
+                using var busy = await client.PostAsync($"storage/files/{first.FileItemId}/compress", busyForm);
+                Check(busy.StatusCode == HttpStatusCode.BadRequest, "storage compression waits for running OCR");
+            }
+            await using (var reset = new NpgsqlConnection(isolatedConnection))
+            {
+                await reset.OpenAsync();
+                await using var clear = new NpgsqlCommand(
+                    """UPDATE accounting_receipts SET "OcrStatus" = 'NotStarted', "OcrStartedAt" = NULL WHERE "Id" = @id""",
+                    reset);
+                clear.Parameters.AddWithValue("id", first.Id);
+                await clear.ExecuteNonQueryAsync();
+            }
+
             using (var disablePending = await client.PutAsJsonAsync($"system/dicts/{pendingId}", new { enabled = false }))
                 Check(disablePending.StatusCode == HttpStatusCode.BadRequest, "pending category cannot be disabled");
             using (var deletePending = await client.DeleteAsync($"system/dicts/{pendingId}"))
@@ -364,6 +435,8 @@ internal static class IntegrationChecks
             using (var disabled = await client.PutAsJsonAsync($"system/dicts/{materialId}", new { enabled = false })) disabled.EnsureSuccessStatusCode();
             filtered = await Get("accounting/receipts");
             Check(filtered.GetProperty("total").GetInt32() == 3, "disabled category history retained");
+            using (var enableMaterial = await client.PutAsJsonAsync($"system/dicts/{materialId}", new { enabled = true }))
+                enableMaterial.EnsureSuccessStatusCode();
             using (var deleteDictOne = await client.DeleteAsync($"system/dicts/{dictOneId}")) deleteDictOne.EnsureSuccessStatusCode();
             using (var deleteDictTwo = await client.DeleteAsync($"system/dicts/{dictTwoId}")) deleteDictTwo.EnsureSuccessStatusCode();
             // 多層結構：<上級>.<流水> 識別碼、自引用禁止、有下級不能刪
@@ -428,9 +501,14 @@ internal static class IntegrationChecks
                 enableParent.EnsureSuccessStatusCode();
             using (var deleteEmptyGroup = await client.DeleteAsync($"system/dict-groups/{customGroupId}"))
                 Check(deleteEmptyGroup.StatusCode == HttpStatusCode.NoContent, "empty group can be deleted");
-            File.Delete(Directory.GetFiles(temporaryRoot).First());
+            // 缺檔不再讓整份導出 500：單張缺失寫進 manifest，全部缺失才失敗
+            // 清空整個存儲目錄：去重後多筆票據共用同一個物理文件，之前只刪第一個檔案的寫法在多檔時不成立
+            foreach (var storedFile in Directory.GetFiles(temporaryRoot)) File.Delete(storedFile);
             using (var missingImage = await client.GetAsync("accounting/receipts/export"))
-                Check(missingImage.StatusCode == HttpStatusCode.InternalServerError, "missing original fails entire archive");
+            {
+                Check(missingImage.StatusCode == HttpStatusCode.BadRequest, "all originals missing fails the archive");
+                Check((await missingImage.Content.ReadAsStringAsync()).Contains("全部不存在"), "all-missing error explains the cause");
+            }
             Console.WriteLine($"PASS: {count} isolated PostgreSQL/API/ZIP checks");
         }
         finally
