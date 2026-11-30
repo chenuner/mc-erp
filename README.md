@@ -2,14 +2,7 @@
 
 建築管理公司 ERP 系統。面向香港建築行業，涵蓋打卡考勤、薪酬計算、會計記賬、文件管理。
 
-## 功能模組
-
-| 模組 | 說明 |
-|------|------|
-| **Identity** | 用戶、角色、權限、JWT 認證 |
-| **Attendance** | 外部打卡數據拉取、工數統計、薪酬計算（MPF/OT）、月結報表 |
-| **Accounting** | 收據拍照上傳、OCR 識別、支出按地盤分類 |
-| **Storage** | 雲盤文件管理、地盤照片分類存儲、賬戶權限 |
+> 用 AI 改代碼請先讀 [AGENTS.md](AGENTS.md)；本 README 只寫「怎麼跑起來」。
 
 ## 項目結構
 
@@ -27,9 +20,9 @@ mc-erp/
 │       ├── accounting.md  # 收據、OCR、ZIP 提取
 │       ├── storage.md     # 文件、MD5 去重、下載
 │       └── system-dict.md # 字典層級、樹形下拉、分類篩選
-├── docs/                  # 審查記錄
-│   ├── review-2026-11-28.md # 全專案審查的欠賬（P0–P3、修復批次）
-│   └── archive/           # 歷史決策與未結項（已結案記錄）
+├── docs/                  # 歷史記錄
+│   ├── review-2026-11-28.md # 全專案審查的欠賬
+│   └── archive/           # 歷史決策與未結項
 ├── backend/               # ASP.NET Core 後端
 │   ├── Common/            # 公共基礎設施
 │   ├── Features/          # 業務模組
@@ -55,7 +48,6 @@ mc-erp/
 ├── scripts/               # 本地驗證腳本
 │   ├── check.ps1          # 一鍵 build + Checks + 前端建置
 │   └── clean.ps1          # 倉庫清理（默認只掃描，-Apply 才刪）
-├── docs/review-2026-11-28.md # 全專案審查欠賬（P0–P3、修復批次）
 ├── docker-compose.yml     # 本地開發資料庫
 ├── docker-compose.prod.yml # 生產前端、後端及資料庫
 ├── global.json            # .NET SDK 版本
@@ -112,6 +104,8 @@ dotnet run
 
 後端服務運行在 `http://localhost:5209`（`https` profile 另開 `7224`），API 文檔在 `/scalar`。
 
+> 本機 `dotnet run` 不需要配置 JWT 金鑰（`appsettings.Development.json` 帶開發專用金鑰）。直接跑 `bin/Release` 的 `MC.Erp.exe` 是 Production，讀不到 User Secrets 與 Development 配置，此時要設 `Jwt__SecretKey` 環境變數，否則啟動拋 `OptionsValidationException`（見 [JwtOptionsValidation.cs](backend/Common/Security/JwtOptionsValidation.cs)）。
+
 ### 啟動前端
 
 ```bash
@@ -136,6 +130,8 @@ pnpm run dev
 3. 在 `ErpDbContext` 中註冊實體
 4. 在 `Program.cs` 中註冊 DI（本項目手動註冊，未用 Scrutor 掃描）
 5. 跑 `pwsh -File scripts/check.ps1` 驗證，並照「改完要同步的文檔」更新 specs
+
+> `check.ps1` 會先檢查後端是否在運行：`MC.Erp` 開著時 Debug 建置會鎖住 `MC.Erp.exe`，腳本會直接提示先關閉，不會留下只有警告的假成功。
 
 ### 清理倉庫
 
@@ -168,43 +164,6 @@ pwsh -File "$env:USERPROFILE\.dsh\skills\repo-cleanup\scan.ps1" -Root .
 cd backend
 dotnet ef migrations add <MigrationName>
 dotnet ef database update
-```
-
-## 會計票據
-
-- `/accounting` 僅管理員可用。上傳 JPEG / PNG（每張最多 4 MB）後保存原圖；按「OCR 識別」才會讀取圖中資料，失敗可重試或手動填寫。
-- Azure 官方 SDK 1.0.0 / API 2024-11-30，支援 `prebuilt-receipt` 及 `prebuilt-invoice`。發票明確支援香港繁體中文；中文收據必須用實際樣本測試。票據會發送到 Azure，部署前確認服務地域、資料處理要求及費用。
-- 識別憑據只從環境變量 `AZURE_DOC_ENDPOINT` / `AZURE_DOC_KEY` 讀取；本機用 `dotnet user-secrets set AZURE_DOC_ENDPOINT ...` 存同名鍵（backend 項目已配置 `UserSecretsId`），生產 / CI 由環境變量注入。User Secrets 僅供本機開發，文件未加密；生產環境用受控 Secret Store 或伺服器 `.env`。不得將密鑰提交到 Git、傳到前端或貼到聊天。未配置時仍可手動錄入；識別超時 60 秒（代碼內限制 10–120 秒）。
-- 每個識別欄位都帶 Azure 回報的置信度（0–1）。金額、商戶、票據日期、票據號碼低於 0.80 時，前端標記「需人工複核」。手持拍攝、有褶皺反光、含手寫金額的照片識別率有限，預建模型結果只作建議，不能當成已核對。
-- 系統字典自動初始化 `AccountingDocumentType`（receipt / invoice）及 `Accounting` 支出分類。管理員須在系統字典的「地盤分類」分組（代碼 `AccountingSiteCategory`）新增實際地盤分類；停用分類不影響歷史查詢，已引用分類不能刪除。
-- 地盤只走系統字典的「地盤分類」分組（代碼 `AccountingSiteCategory`），考勤和會計票據共用同一份名單，兩邊不再各自維護；考勤卡同步時選的也是這裡的字典項。保存前須填寫票據類型、支出分類及地盤分類；日期、金額、幣種可以稍後補，有填才校驗（金額為正數、幣種三位英文字母）。前端只有一個「保存」按鈕。OCR 只在按「OCR 識別」時執行，結果只作建議（只填空白欄位），不會自動改寫票據。
-- 金額採用票據本次總額（收據 Total / 發票 InvoiceTotal），不將含舊欠款的 AmountDue 當支出，也不自動判定發票已付款。缺失金額、日期及幣種保持空值。
-- 提取圖片沿用查詢日期、票據類型、支出分類及地盤分類。下載 ZIP 包含全部匹配圖片，不限當前頁；按地盤分類 / 支出分類分文件夾，上限 5000 張 / 250 MB。缺圖時整包報錯，不靜默漏圖。MD5 僅作一致性核對，文件按 ID 讀取，不按 MD5 去重。
-- 遷移隨後端啟動自動執行。重啟後端後，在前端 `http://localhost:5173/accounting` 操作；現有 Vite 代理指向本機後端 5209。
-- 備份須同時包含 PostgreSQL 資料庫及 Storage 原圖目錄。通用 Storage 不能刪除已關聯票據的原圖。
-
-本機配置識別憑據（只寫入 User Secrets，不進倉庫）：
-
-```bash
-cd backend
-dotnet user-secrets set "AZURE_DOC_ENDPOINT" "https://<resource>.cognitiveservices.azure.com/"
-dotnet user-secrets set "AZURE_DOC_KEY" "<key>"
-```
-
-本機 `dotnet run` **不需要**再配置 JWT 金鑰：`appsettings.Development.json` 已帶一把開發專用金鑰（公開在倉庫裡，只給本機用）。啟動時仍會校驗 `Jwt:SecretKey`（長度 ≥ 32、不能是 `CHANGE_ME` 佔位），生產必須用環境變數注入：
-
-```bash
-# 想用自己的本機金鑰（可選，會覆蓋 Development 的預設值）
-cd backend
-dotnet user-secrets set "Jwt:SecretKey" "<至少 32 字元的隨機字串>"
-```
-
-> 生產用 `Jwt__SecretKey` 環境變數（`docker-compose.prod.yml` 已強制要求 `JWT_SECRET`）。User Secrets 只在 `ASPNETCORE_ENVIRONMENT=Development` 時載入：直接跑 `bin/Release` 的 `MC.Erp.exe` 是 Production，讀不到 User Secrets 也讀不到 `appsettings.Development.json`，此時要設 `Jwt__SecretKey`，或先 `ASPNETCORE_ENVIRONMENT=Development`。沒金鑰時啟動會直接拋 `OptionsValidationException`（刻意如此，見 [JwtOptionsValidation.cs](backend/Common/Security/JwtOptionsValidation.cs)）。
-
-驗證識別映射與分類規則（不呼叫 Azure、不需要新增測試框架）：
-
-```bash
-dotnet run --project tests/Accounting.Checks/Accounting.Checks.csproj -c Release
 ```
 
 ## GitHub Actions
