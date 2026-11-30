@@ -15,9 +15,7 @@ import {
   RECEIPT_TARGET_BYTES,
   STORAGE_MAX_EDGE,
   STORAGE_TARGET_BYTES,
-  SUPER_RECEIPT_MAX_EDGE,
-  SUPER_RECEIPT_MIN_QUALITY,
-  SUPER_RECEIPT_TARGET_BYTES,
+  ARCHIVE_MAX_EDGE,
 } from '../src/utils/imageCompress.ts'
 
 let checks = 0
@@ -83,11 +81,9 @@ check(STORAGE_TARGET_BYTES < CARD_TARGET_BYTES && STORAGE_MAX_EDGE > 1920,
 check(isCompressibleJpeg('image/jpeg') && isCompressibleJpeg('image/jpg') && !isCompressibleJpeg('image/png'),
   'only JPEG photos get re-encoded in the library')
 
-// 超級壓縮：歸檔圖比上傳目標更小，但仍在人眼可讀的範圍
-check(SUPER_RECEIPT_TARGET_BYTES < RECEIPT_TARGET_BYTES && SUPER_RECEIPT_TARGET_BYTES < SUPER_RECEIPT_MAX_EDGE * 200,
-  'super compression is smaller than the upload target')
-check(SUPER_RECEIPT_MIN_QUALITY <= 0.6 && SUPER_RECEIPT_MAX_EDGE >= 2000,
-  'super compression keeps enough pixels for a readable archive copy')
+// 歸檔壓縮：長邊 2400，6000×4000 的相片 → 2400×1600
+check(JSON.stringify(fitDimensions(6000, 4000, ARCHIVE_MAX_EDGE)) === '{"width":2400,"height":1600}',
+  'archive compression fits the long edge to 2400')
 
 // 自動框選：合成「木桌 + 白紙 + 深色表格線」，框要落在紙內、蓋住整塊內容
 function paperPhoto(width: number, height: number) {

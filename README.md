@@ -90,7 +90,7 @@ mc-erp/
 - .NET 10 SDK
 - Node.js >= 20 + pnpm
 - PostgreSQL 16+
-- Docker（可選，用於本地 PostgreSQL）
+- Docker
 
 ### 本地資料庫
 

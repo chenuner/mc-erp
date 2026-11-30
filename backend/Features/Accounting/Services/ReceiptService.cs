@@ -68,24 +68,6 @@ public sealed class ReceiptService(ReceiptRepository repo, FileService files, Sy
         var receipt = await FindTrackedAsync(id);
         if (receipt.OcrStatus == "Processing" && receipt.OcrStartedAt > DateTime.UtcNow.AddMinutes(-3))
             throw new InvalidOperationException("識別進行中，請稍後再更換原圖");
-        return await SwapImageAsync(receipt, image, keepOcr: false);
-    }
-
-    /// <summary>
-    /// 用壓縮版原圖替換，保留已完成的識別結果（超級壓縮）。
-    /// 數據已經識別下來才壓，之後若重新識別會用這張低清圖，準確度可能下降。
-    /// </summary>
-    public async Task<ReceiptDetail> CompressImageAsync(Guid id, IFormFile image)
-    {
-        var receipt = await FindTrackedAsync(id);
-        if (receipt.FileItemId is null) throw new InvalidOperationException("這張票據還沒有原圖，無需壓縮");
-        if (receipt.OcrStatus == "Processing" && receipt.OcrStartedAt > DateTime.UtcNow.AddMinutes(-3))
-            throw new InvalidOperationException("識別進行中，請稍後再壓縮原圖");
-        return await SwapImageAsync(receipt, image, keepOcr: true);
-    }
-
-    private async Task<ReceiptDetail> SwapImageAsync(Receipt receipt, IFormFile image, bool keepOcr)
-    {
         var mime = await CheckImageAsync(image);
         var previous = receipt.FileItemId;
         await using var upload = image.OpenReadStream();
@@ -93,14 +75,11 @@ public sealed class ReceiptService(ReceiptRepository repo, FileService files, Sy
             allowDisabledType: true);
         receipt.FileItemId = file.Id;
         receipt.FileItem = file;
-        if (!keepOcr)
-        {
-            receipt.OcrStatus = "NotStarted";
-            receipt.OcrError = null;
-            receipt.OcrResultJson = null;
-            receipt.OcrText = null;
-            receipt.OcrStartedAt = null;
-        }
+        receipt.OcrStatus = "NotStarted";
+        receipt.OcrError = null;
+        receipt.OcrResultJson = null;
+        receipt.OcrText = null;
+        receipt.OcrStartedAt = null;
         try { await repo.SaveAsync(receipt); }
         catch
         {

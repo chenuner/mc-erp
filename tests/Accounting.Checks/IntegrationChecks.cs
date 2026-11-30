@@ -198,32 +198,6 @@ internal static class IntegrationChecks
             using (var removedOriginal = await client.GetAsync($"storage/files/{previousOriginal}/download"))
                 Check(removedOriginal.StatusCode == HttpStatusCode.NotFound, "replaced original removed");
 
-            // 超級壓縮：只換圖、不清識別結果；沒識別過的票據狀態保持 NotStarted
-            async Task<ReceiptResponse> Compress(Guid receiptId, byte[] bytes)
-            {
-                using var form = new MultipartFormDataContent();
-                var image = new ByteArrayContent(bytes);
-                image.Headers.ContentType = new MediaTypeHeaderValue("image/png");
-                form.Add(image, "file", "super.png");
-                using var response = await client.PostAsync($"accounting/receipts/{receiptId}/image/compress", form);
-                if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Compress: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
-                return (await response.Content.ReadFromJsonAsync<ReceiptResponse>())!;
-            }
-            var beforeCompress = second.FileItemId;
-            second = await Compress(second.Id, png);
-            Check(second.FileItemId != beforeCompress, "super compression replaces the original");
-            Check(second.OcrStatus == "NotStarted", "super compression keeps the OCR state");
-            using (var compressedImage = await client.GetAsync($"accounting/receipts/{second.Id}/image"))
-                Check((await compressedImage.Content.ReadAsByteArrayAsync()).SequenceEqual(png), "compressed original is served");
-            using (var compressedAway = await client.GetAsync($"storage/files/{beforeCompress}/download"))
-                Check(compressedAway.StatusCode == HttpStatusCode.NotFound, "super compression removes the previous original");
-            using (var noOriginalForm = new MultipartFormDataContent())
-            {
-                noOriginalForm.Add(new ByteArrayContent(png), "file", "no-original.png");
-                using var noOriginal = await client.PostAsync($"accounting/receipts/{manual.Id}/image/compress", noOriginalForm);
-                Check(noOriginal.StatusCode == HttpStatusCode.BadRequest, "super compression without an original is rejected");
-            }
-
             async Task<ReceiptResponse> Save(ReceiptResponse receipt, Guid category, DateOnly date)
             {
                 var request = new UpdateReceiptRequest(receipt.Version, receipt.DocumentTypeDictId,

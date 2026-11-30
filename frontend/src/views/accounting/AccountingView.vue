@@ -4,11 +4,11 @@ import { ElLoading, ElMessage, ElMessageBox, type FormInstance, type FormRules }
 import AppIcon from '@/components/AppIcon.vue'
 import ImageCropDialog from '@/components/ImageCropDialog.vue'
 import DictTreeSelect from '@/components/DictTreeSelect.vue'
-import { MAX_UPLOAD_BYTES, superCompressImage } from '@/utils/imageCompress'
+import { MAX_UPLOAD_BYTES } from '@/utils/imageCompress'
 import { dictText } from '@/utils/dicts'
 import { useAuthStore } from '@/stores/auth'
 import { listSysDictsByGroup, type SysDictDto } from '@/api/system'
-import { accountingStatus, listReceipts, getReceipt, createReceipt, attachReceiptImage, compressReceiptImage,
+import { accountingStatus, listReceipts, getReceipt, createReceipt, attachReceiptImage,
   recognizeReceipt, updateReceipt, deleteReceipt, receiptImage, exportReceiptImages, downloadBlob, type ReceiptDto,
   type ReceiptQuery, type ReceiptTotals, type UpdateReceipt, type OcrSuggestion } from '@/api/accounting'
 
@@ -275,51 +275,6 @@ async function recognize() {
   }
 }
 
-/**
- * 超級壓縮：識別結果已保存後，用低清版替換原圖省空間（識別結果不動）。
- * 沒識別完就壓，等於把將來的識別精度降級，所以先問清楚。
- */
-async function superCompress() {
-  const receipt = selected.value
-  if (!receipt?.fileItemId || busy.value) return
-  const warn = receipt.ocrStatus === 'Succeeded'
-    ? '將用「超級壓縮」版（約 400 KB）替換原圖，已保存的識別結果不受影響；之後若重新識別，用的是這張低清圖。'
-    : '這張票據還沒識別完成。壓縮後再識別只能用低清圖，準確度可能下降。確定繼續？'
-  try {
-    await ElMessageBox.confirm(warn, '超級壓縮原圖', {
-      confirmButtonText: '壓縮並替換', cancelButtonText: '取消', type: 'warning',
-    })
-  } catch { return }
-  busy.value = true
-  // 下載原圖 + 壓縮 + 重新上傳，手機上要幾秒，用遮罩避免重複點
-  const overlay = ElLoading.service({ fullscreen: true, lock: true, text: '正在壓縮原圖…' })
-  try {
-    const original = await receiptImage(receipt.id)
-    const compressed = await superCompressImage(original, receipt.fileName ?? 'receipt.jpg')
-    if (compressed.size >= original.size) {
-      ElMessage.info(`這張原圖已經夠小（${formatSize(original.size)}），無需壓縮`)
-      return
-    }
-    const updated = await compressReceiptImage(receipt.id, compressed)
-    // 只換版本號，不 fill()：表單裡還沒保存的輸入不能被覆蓋
-    selected.value = updated
-    form.version = updated.version
-    revokeImage()
-    imageUrl.value = URL.createObjectURL(compressed)
-    ElMessage.success(`已換成超級壓縮版：${formatSize(original.size)} → ${formatSize(compressed.size)}`)
-    await load()
-  } catch { /* 已由攔截器提示，原圖保持不變 */ }
-  finally {
-    overlay.close()
-    busy.value = false
-  }
-}
-
-function formatSize(bytes: number) {
-  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-  return `${Math.max(1, Math.round(bytes / 1024))} KB`
-}
-
 const pendingTypeId = computed(() => types.value.find(dict => dict.value === 'pending')?.id)
 const currencyOptions = computed(() => {
   const defaults = ['HKD', 'CNY', 'USD', 'EUR', 'GBP', 'MOP', 'JPY', 'TWD', 'SGD']
@@ -545,8 +500,6 @@ onBeforeUnmount(revokeImage)
               <el-button text @click="downloadOriginal">下載原圖</el-button>
               <el-button text :disabled="busy || imageLoading" @click="recrop">裁剪原圖</el-button>
               <el-button text :disabled="busy" @click="albumInput?.click()">更換原圖</el-button>
-              <el-button text :disabled="busy || imageLoading || !selected?.fileItemId || selected?.ocrStatus === 'Processing'"
-                title="識別結果已保存後用，把原圖換成約 400 KB 的低清版" @click="superCompress">超級壓縮</el-button>
             </div>
             <span v-if="selected?.fileItemId" class="md5">MD5: {{ selected.md5 || '未記錄' }}</span>
             <input ref="cameraInput" class="file-input" type="file" accept="image/jpeg,image/png" capture="environment" @change="chooseFile" />

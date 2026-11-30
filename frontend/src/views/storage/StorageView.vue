@@ -5,7 +5,7 @@ import AppIcon from '@/components/AppIcon.vue'
 import DictTreeSelect from '@/components/DictTreeSelect.vue'
 import { type SysDictDto, type SysDictGroupDto } from '@/api/system'
 import { dictText } from '@/utils/dicts'
-import { compressStorageImage, superCompressImage, SUPER_RECEIPT_TARGET_BYTES } from '@/utils/imageCompress'
+import { compressArchiveImage, compressStorageImage, ARCHIVE_TARGET_BYTES } from '@/utils/imageCompress'
 import {
   compressFile,
   deleteFile,
@@ -215,7 +215,7 @@ const compressing = ref(false)
 
 async function compressRow(row: FileDto) {
   // 已經接近目標大小的圖再壓一次只會更糊，直接擋掉
-  if (row.sizeBytes <= SUPER_RECEIPT_TARGET_BYTES * 1.15) {
+  if (row.sizeBytes <= ARCHIVE_TARGET_BYTES * 1.15) {
     ElMessage.info('這張已經夠小，不用再壓')
     return
   }
@@ -240,7 +240,7 @@ async function compressRow(row: FileDto) {
   const loading = ElLoading.service({ lock: true, text: '正在壓縮原圖…', background: 'rgba(15, 23, 42, 0.45)' })
   try {
     const original = await getFileBlob(row.id)
-    const compressed = await superCompressImage(original, row.originalName)
+    const compressed = await compressArchiveImage(original, row.originalName)
     if (compressed.size >= original.size) {
       ElMessage.info('這張已經夠小，不用再壓')
       return

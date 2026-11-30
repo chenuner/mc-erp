@@ -101,13 +101,6 @@ export async function attachReceiptImage(id: string, file: File): Promise<Receip
   return await request.post(`/accounting/receipts/${id}/image`, form, { timeout: 60000 }) as ReceiptDto
 }
 
-/** 用低清版替換已識別票據的原圖；識別結果保留不變（超級壓縮）。 */
-export async function compressReceiptImage(id: string, file: File): Promise<ReceiptDto> {
-  const form = new FormData()
-  form.append('file', file)
-  return await request.post(`/accounting/receipts/${id}/image/compress`, form, { timeout: 60000 }) as ReceiptDto
-}
-
 /** 辨識原圖，回傳建議欄位（不會改寫票據資料）。 */
 export async function recognizeReceipt(id: string, documentTypeDictId?: string): Promise<RecognizeResult> {
   return await request.post(`/accounting/receipts/${id}/recognize`, null, { params: { documentTypeDictId }, timeout: 150000 }) as RecognizeResult

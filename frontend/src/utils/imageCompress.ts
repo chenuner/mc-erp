@@ -251,23 +251,23 @@ export async function compressAttendanceCard(file: File): Promise<File> {
   return new File([result.blob], jpegFileName(file.name), { type: 'image/jpeg', lastModified: Date.now() })
 }
 
-/** 票據「超級壓縮」：識別結果已經存下來之後，用低清版替換原圖省空間。 */
-export const SUPER_RECEIPT_TARGET_BYTES = 400 * 1024
-export const SUPER_RECEIPT_MAX_EDGE = 2400
-export const SUPER_RECEIPT_MIN_QUALITY = 0.55
+/** 文件庫「壓縮」用的歸檔參數：低清版、夠人眼閱讀即可。 */
+export const ARCHIVE_TARGET_BYTES = 400 * 1024
+export const ARCHIVE_MAX_EDGE = 2400
+export const ARCHIVE_MIN_QUALITY = 0.55
 
 /**
  * 低清歸檔：不管原圖多大都重新編碼成 JPEG（長邊 2400、目標 400 KB）。
- * 票據「超級壓縮」與文件庫「壓縮」共用；OCR 不再要求精度時才用，調用方負責告知風險。
+ * 目前只有文件庫「壓縮」使用；OCR 不再要求精度時才用，調用方負責告知風險。
  */
-export async function superCompressImage(file: Blob, name: string): Promise<File> {
+export async function compressArchiveImage(file: Blob, name: string): Promise<File> {
   const decoded = await decodeImage(file)
   try {
-    const target = fitDimensions(decoded.width, decoded.height, SUPER_RECEIPT_MAX_EDGE)
+    const target = fitDimensions(decoded.width, decoded.height, ARCHIVE_MAX_EDGE)
     const canvas = drawScaled(decoded.source, decoded.width, decoded.height, target.width, target.height, true)
     const encoded = await compressCanvas(canvas, {
-      targetBytes: SUPER_RECEIPT_TARGET_BYTES,
-      minQuality: SUPER_RECEIPT_MIN_QUALITY,
+      targetBytes: ARCHIVE_TARGET_BYTES,
+      minQuality: ARCHIVE_MIN_QUALITY,
     })
     return new File([encoded.blob], jpegFileName(name), { type: 'image/jpeg', lastModified: Date.now() })
   } finally {

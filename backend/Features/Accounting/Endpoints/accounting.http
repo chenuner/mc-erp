@@ -49,18 +49,6 @@ Content-Type: image/png
 < ./receipt.png
 --Boundary--
 
-### Replace the image with an already compressed copy, keeping the saved OCR result (super compression)
-POST {{baseUrl}}/api/accounting/receipts/{{receiptId}}/image/compress
-Authorization: Bearer {{token}}
-Content-Type: multipart/form-data; boundary=Boundary
-
---Boundary
-Content-Disposition: form-data; name="file"; filename="receipt-small.jpg"
-Content-Type: image/jpeg
-
-< ./receipt-small.jpg
---Boundary--
-
 ### Recognize saved image (returns suggestions, does not change the receipt)
 POST {{baseUrl}}/api/accounting/receipts/{{receiptId}}/recognize
 Authorization: Bearer {{token}}

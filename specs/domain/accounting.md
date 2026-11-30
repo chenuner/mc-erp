@@ -14,7 +14,7 @@
   - 預覽是縮到 1280px 的縮圖（拖框流暢），落盤才按原圖像素裁切，所以裁剪不會降低解析度。
   - 輸出統一 JPEG（先填白底，PNG 透明不會變黑），逐級降質、必要時縮尺寸，保證 ≤ 4 MB（後端 `ReceiptService.CheckImageAsync` 的上限）。選圖端放寬到 10 MB，因為大圖裁剪後會縮下來。
   - **打開裁剪會自動框選**：`utils/receiptDetect.ts` 在 640px 縮圖上按「紙面亮度 + 深色筆畫被紙面包圍」找票據外接矩形，預設框直接落在票上，不必每次手拉；不準可按 toolbar 的「自動框選」再試，仍找不到才退回九成框手動微調。初框按畫布顯示尺寸計算，不會出現比圖片還大的白邊框。
-- **超級壓縮**（識別結果已存下來之後的歸檔手段）：詳情頁「更換原圖」旁的「超級壓縮」按鈕，前端把已保存的原圖下載回來，重新編碼成長邊 2400、約 400 KB 的 JPEG 再上傳替換。與「更換原圖」不同，這個接口**保留已保存的識別結果**（`Receipt.OcrStatus` / `OcrResultJson` / `OcrText` 不動，只有 `FileItemId` 換掉，舊圖在替換成功後清理）；之後若再按「OCR 識別」，用的是這張低清圖，準確度可能下降，所以按鈕只在有原圖且非識別中時可用，並在確認框說明風險。後端端點 `POST /api/accounting/receipts/{id}/image/compress`（`ReceiptService.CompressImageAsync`）。
+- **歸檔壓縮統一在文件庫做**：票據詳情頁只保留「更換原圖」（會清除舊識別結果）；要省空間請到「地盤文件」對圖片按「壓縮」（見 storage.md），原地換內容、`FileItemId` 不變，票據引用自動跟著換。
 - `Receipt.SiteCategoryDictId` 引用 `AccountingSiteCategory` 字典（顯示名「地盤分類」），是票據唯一的地盤歸屬，同時決定導出 ZIP 的頂層目錄；考勤的打卡明細也用同一份名單（`AttendanceRecord.SiteDictId`），**會計與考勤共用一個地盤分組**，不再各自維護。
 - `DocumentTypeDictId` 引用 `AccountingDocumentType`（receipt / invoice）。支出分類由 `Receipt.Type` 持有（`Accounting` 字典），沒有原圖也可保存；有原圖時同步寫入 `FileItem.Type`，供文件模組按分類展示。
 - 金額 decimal(18,2)，票據日期 DateOnly；發票金額取 InvoiceTotal，不取可能含歷史欠款的 AmountDue，也不自動視為已付款。
