@@ -128,6 +128,26 @@ ssh -L 8080:127.0.0.1:8080 你的管理用户@服务器公网IP
 
 保持连接后打开 `http://localhost:8080`。使用已有管理账户，不要用禁止端口转发的 Actions 专用密钥。
 
+### 4.1 用 Navicat / DBeaver 连生产库
+
+`docker-compose.prod.yml` 把 `postgres` 映射到宿主机 `15432`（容器内仍是 5432），所以图形客户端直连即可，不需要隧道：
+
+1. 云服务器安全组放行入站 TCP `15432`。
+2. Navicat →「连接」→「PostgreSQL」→「新建连接」，填写：
+
+   | 项目 | 值 |
+   |---|---|
+   | 连接名 | 随意，如 `mcerp-prod` |
+   | 主机 | 服务器公网 IP |
+   | 端口 | `15432` |
+   | 初始数据库 | `mc_erp` |
+   | 用户名 | `mc_erp` |
+   | 密码 | 服务器上 `sudo grep '^POSTGRES_PASSWORD=' /opt/mc-erp/.env` 拿到的值 |
+
+3. 点「测试连接」→「确定」。想固定连通可选「高级」→ SSL。
+
+密码是 `deploy/bootstrap.sh` 首次部署时用 `openssl rand -hex 32` 生成的 64 位十六进制串，不是 `postgres`。只在 volume `pgdata` 首次初始化时生效，之后改 `.env` 不会改库里的密码。数据在 `pgdata` volume 里，重建容器不会丢，但**永远不要加 `down -v`**。
+
 ## 5. 日常运维
 
 ```bash

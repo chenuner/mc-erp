@@ -12,6 +12,9 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     logging: *default-logging
+    ports:
+      # 宿主 15432 -> 容器 5432
+      - '15432:5432'
     environment:
       POSTGRES_DB: mc_erp
       POSTGRES_USER: mc_erp
