@@ -390,6 +390,39 @@ public sealed class AttendanceCardService(IAttendanceCardOcrService ocr, ErpDbCo
         // 先把明細寫庫，重算要用到「該月全部明細」（含其他來源的）再查一次比較單純
         await db.SaveChangesAsync(ct);
 
+        // 假日日曆：這張卡有打卡就只打勾；沒打卡而該員工當天也沒有明細，才補 09:00–17:00。
+        // 明細已先寫庫，這裡查到的「已有明細」包含其他考勤卡和手動錄入的。
+        var holidays = await db.Holidays
+            .Where(holiday => holiday.Year == year && holiday.Enabled)
+            .ToListAsync(ct);
+        var supplements = new List<AttendanceRecord>();
+        foreach (var holiday in holidays.Where(holiday => holiday.Date.Month == month))
+        {
+            var day = holiday.Date.Day;
+            var thisCardRecord = records.FirstOrDefault(record => record.ClockInTime.AddHours(8).Day == day);
+            if (thisCardRecord is not null)
+            {
+                thisCardRecord.IsLaborLeave = true;
+                continue;
+            }
+
+            var dayStart = new DateTime(year, month, day, 0, 0, 0, DateTimeKind.Utc) - TimeSpan.FromHours(8);
+            var dayEnd = dayStart.AddDays(1);
+            var workerHasRecord = await db.AttendanceRecords.AnyAsync(record =>
+                record.WorkerId == worker.Id && record.ClockInTime >= dayStart && record.ClockInTime < dayEnd, ct);
+            if (!AttendanceRules.ShouldCreateHolidayRecord(false, workerHasRecord))
+            {
+                warnings.Add($"第 {day} 日（{holiday.Name}）已經有打卡明細，沒有再補。");
+                continue;
+            }
+
+            supplements.Add(AttendanceRules.HolidayRecord(year, month, day, worker.Id, site.Id,
+                worker.PositionDictId, scan.Id));
+        }
+
+        db.AttendanceRecords.AddRange(supplements);
+        await db.SaveChangesAsync(ct);
+
         // 薪酬按該月全部打卡明細重算，按（職位 × 地盤）分組出多行
         var summaries = await tables.RecomputePayrollAsync(worker.Id, year, month, ct);
 

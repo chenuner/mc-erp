@@ -446,4 +446,34 @@ Check(winter.Days.Single(day => day.Date == new DateOnly(2026, 12, 25)) is { Kin
 Check(winter.Days.Single(day => day.Name == "冬節") is { Kind: HolidayKind.Statutory, Enabled: true },
     "Winter solstice replaces Christmas as the statutory day");
 
+// --- 假日明細與薪酬 ---
+var holidayRecord = AttendanceRules.HolidayRecord(2026, 5, 25, Guid.NewGuid(), Guid.NewGuid(), null, Guid.NewGuid());
+Check(holidayRecord.ClockInTime == new DateTime(2026, 5, 25, 1, 0, 0, DateTimeKind.Utc),
+    "09:00 Hong Kong is 01:00 UTC");
+Check(holidayRecord.ClockOutTime == new DateTime(2026, 5, 25, 9, 0, 0, DateTimeKind.Utc),
+    "17:00 Hong Kong is 09:00 UTC");
+Check(holidayRecord.IsLaborLeave && holidayRecord.Remark == "法定假日", "The supplement is an enabled labour-leave day");
+Check(!AttendanceRules.ShouldCreateHolidayRecord(true, false) &&
+      !AttendanceRules.ShouldCreateHolidayRecord(false, true) &&
+      AttendanceRules.ShouldCreateHolidayRecord(false, false),
+    "Create only when this card has no punch and the worker has no record that day");
+
+var holidayBatch = new List<AttendanceRecord>
+{
+    new() { ClockInTime = new DateTime(2026, 5, 25, 1, 0, 0, DateTimeKind.Utc), IsLaborLeave = true },
+    new() { ClockInTime = new DateTime(2026, 5, 26, 1, 0, 0, DateTimeKind.Utc) },
+    new() { ClockInTime = new DateTime(2026, 5, 27, 1, 0, 0, DateTimeKind.Utc) },
+};
+var holidaySummary = new MonthlyWorkSummary();
+holidaySummary.LaborLeaveDays = holidayBatch.Count(record => record.IsLaborLeave);
+AttendanceRules.ApplyPayroll(holidaySummary, 900m, AttendanceRules.WorkDaysOf(holidayBatch), 0m);
+Check(holidaySummary is { WorkDays: 2m, LaborLeaveDays: 1m, TotalWorkDays: 3m },
+    "A ticked holiday adds one labour-leave day and one total work day");
+
+// 月初的假日換成 UTC 後仍留在同一個香港月
+var newYear = AttendanceRules.HolidayRecord(2026, 1, 1, Guid.NewGuid(), Guid.NewGuid(), null, Guid.NewGuid());
+var (janStart, janEnd) = AttendanceRules.MonthRange(2026, 1);
+Check(newYear.ClockInTime >= janStart && newYear.ClockInTime < janEnd,
+    "A 1 January holiday stays inside the January Hong Kong month");
+
 Console.WriteLine($"PASS: {checks} attendance checks (no Azure calls)");
