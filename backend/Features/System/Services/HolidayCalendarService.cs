@@ -41,7 +41,20 @@ public sealed class HolidayCalendarService(
         }
 
         // 先抓、先解析：失敗直接拋，資料庫完全不動。
-        var feed = await client.GetAsync(ct);
+        IReadOnlyList<PublicHolidayDay> feed;
+        try
+        {
+            feed = await client.GetAsync(ct);
+        }
+        catch (HttpRequestException)
+        {
+            throw new InvalidOperationException("連不上 1823（www.1823.gov.hk），請檢查網路後再試；假期表沒有改動");
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new InvalidOperationException("1823 回應逾時，請稍後再試；假期表沒有改動");
+        }
+
         var build = HolidayRules.Build(feed.Where(day => day.Date.Year == year).ToList(), year,
             new HolidayChoice(useWinterSolstice, winterSolsticeDate));
         if (build.Days.Count == 0)
