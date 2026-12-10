@@ -5,7 +5,7 @@
 > 原則：**簡單分層，夠用就好。**
 >
 > 本文件只放「跨模組的結構約定」。**單一模組的業務規則在各模組文件**，改哪一塊就只讀那一份：
-> [考勤](domain/attendance.md)、[會計](domain/accounting.md)、[文件](domain/storage.md)、[系統字典](domain/system-dict.md)。
+> [考勤](domain/attendance.md)、[會計](domain/accounting.md)、[文件](domain/storage.md)、[系統字典](domain/system-dict.md)、[假期日曆](domain/holiday-calendar.md)。
 >
 > 哪些已實現、哪些未接線見 [status.md](./status.md)。
 
@@ -82,6 +82,7 @@ backend/
 │   ├── Domain/                 # 基類：Entity / AuditableEntity
 │   ├── Files/                  # 上傳上限（UploadLimits）+ 圖片檔頭判定（ImageContent）
 │   ├── Infrastructure/Ocr/     # IOcrService / 共用 Document Intelligence client / 考勤卡解析
+│   ├── Infrastructure/Holidays/ # PublicHolidayClient（1823 ical 下載 + 解析，覆蓋 2025–2027）
 │   ├── Security/               # JWT / 密碼哈希 / 當前用戶上下文
 │   └── SeedData.cs             # 啟動時遷移 + 初始管理員
 ├── Features/                   # 業務模組
@@ -105,9 +106,9 @@ backend/
 │   │   ├── Services/           # IFileStorage / LocalFileStorage / FileService
 │   │   └── Entities/           # FileItem
 │   └── System/
-│       ├── Endpoints/          # 字典分組 + 字典項 CRUD
-│       ├── Services/           # SysDictGroupService / SysDictService
-│       ├── Entities/           # SysDictGroup / SysDict（SysDict.ParentId 做分組內的層級，只建導航不建 FK）
+│       ├── Endpoints/          # 字典分組 + 字典項 CRUD / 假期日曆（含 1823 同步）
+│       ├── Services/           # SysDictGroupService / SysDictService / HolidayCalendarService / HolidayRules
+│       ├── Entities/           # SysDictGroup / SysDict（SysDict.ParentId 做分組內的層級，只建導航不建 FK）/ Holiday
 │       └── Repositories/       # ISysDictGroupRepository / ISysDictRepository + 實現
 └── Data/
     └── ErpDbContext.cs         # 單一 DbContext，所有實體在這裡註冊
@@ -196,3 +197,4 @@ User ─┬─ UserRole ── Role ── RolePermission ── Permission
 | 收據、OCR、裁剪上傳、ZIP 提取 | [domain/accounting.md](domain/accounting.md) |
 | 文件上傳、MD5 去重、下載 | [domain/storage.md](domain/storage.md) |
 | 字典分組、層級、樹形下拉、分類篩選、停用 | [domain/system-dict.md](domain/system-dict.md) |
+| 假期日曆、法定假日、1823 同步、冬節 | [domain/holiday-calendar.md](domain/holiday-calendar.md) |
