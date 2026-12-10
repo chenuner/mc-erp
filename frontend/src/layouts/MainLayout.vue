@@ -37,6 +37,7 @@ const systemMenus: MenuItem[] = [
 
 const activeMenu = computed(() => {
   if (route.path === '/') return 'dashboard'
+  if (route.path === '/system/basis/holidays') return 'system-holidays'
   if (route.path.startsWith('/system/')) return 'system'
   return route.name as string
 })
@@ -61,7 +62,13 @@ async function handleLogout() {
         <AppIcon name="hard-hat" :size="26" class="brand-icon" />
         <span v-show="!menuCollapsed" class="brand-name">MC ERP</span>
       </div>
-      <el-menu class="mc-menu" :collapse="menuCollapsed" :default-active="activeMenu" :collapse-transition="false">
+      <el-menu
+        class="mc-menu"
+        :collapse="menuCollapsed"
+        :default-active="activeMenu"
+        :default-openeds="['system', 'basis']"
+        :collapse-transition="false"
+      >
         <el-menu-item v-for="m in visibleMenus" :key="m.name" :index="m.name" @click="router.push(m.path)">
           <AppIcon :name="m.icon" :size="18" />
           <template #title>{{ m.title }}</template>
@@ -75,6 +82,16 @@ async function handleLogout() {
             <AppIcon :name="m.icon" :size="18" />
             <template #title>{{ m.title }}</template>
           </el-menu-item>
+          <el-sub-menu index="basis">
+            <template #title>
+              <AppIcon name="file-text" :size="18" />
+              <span>基礎數據</span>
+            </template>
+            <el-menu-item index="system-holidays" @click="router.push('/system/basis/holidays')">
+              <AppIcon name="calendar-clock" :size="18" />
+              <template #title>假期日曆</template>
+            </el-menu-item>
+          </el-sub-menu>
         </el-sub-menu>
       </el-menu>
     </el-aside>

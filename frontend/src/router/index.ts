@@ -40,6 +40,12 @@ const router = createRouter({
           meta: { title: '地盤文件' },
         },
         {
+          path: 'system/basis/holidays',
+          name: 'system-holidays',
+          component: () => import('@/views/system/HolidayCalendarView.vue'),
+          meta: { title: '假期日曆' },
+        },
+        {
           path: 'system/categories',
           name: 'system-categories',
           component: () => import('@/views/system/CategoriesView.vue'),
