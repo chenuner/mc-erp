@@ -152,6 +152,7 @@ builder.Services.AddScoped<ISysDictRepository, SysDictRepository>();
 builder.Services.AddScoped<ISysDictGroupRepository, SysDictGroupRepository>();
 builder.Services.AddScoped<SysDictService>();
 builder.Services.AddScoped<SysDictGroupService>();
+builder.Services.AddScoped<HolidayCalendarService>();
 
 // 假期日曆：1823 公眾假期 ical，只在管理員手動同步時調用
 builder.Services.AddHttpClient<PublicHolidayClient>(client =>

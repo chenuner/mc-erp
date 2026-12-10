@@ -15,6 +15,9 @@ public static class SystemEndpoints
         var group = app.MapGroup("/api/system").WithTags("System");
         group.AddEndpointFilter<ExceptionProblemFilter>();
 
+        // 假期日曆
+        group.MapHolidayEndpoints();
+
         // SysDictGroup CRUD
         group.MapGet("/dict-groups", ListSysDictGroupsAsync).RequireAuthorization();
         group.MapPost("/dict-groups", CreateSysDictGroupAsync).RequireAuthorization("admin");
