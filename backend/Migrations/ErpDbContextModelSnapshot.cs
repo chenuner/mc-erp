@@ -663,6 +663,25 @@ namespace MC.Erp.Migrations
                     b.ToTable("attendance_holidays", (string)null);
                 });
 
+            modelBuilder.Entity("MC.Erp.Features.System.Entities.HolidaySetting", b =>
+                {
+                    b.Property<int>("Year")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("UseWinterSolstice")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateOnly?>("WinterSolsticeDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("Year");
+
+                    b.ToTable("attendance_holiday_settings", (string)null);
+                });
+
             modelBuilder.Entity("MC.Erp.Features.System.Entities.SysDict", b =>
                 {
                     b.Property<Guid>("Id")

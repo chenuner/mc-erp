@@ -22,14 +22,43 @@ public sealed class HolidayCalendarService(
     public Task<List<Holiday>> ListAsync(int year, CancellationToken ct = default)
         => db.Holidays.Where(holiday => holiday.Year == year).OrderBy(holiday => holiday.Date).ToListAsync(ct);
 
+    public async Task<(bool UseWinterSolstice, DateOnly? Date)> GetSettingsAsync(int year,
+        CancellationToken ct = default)
+    {
+        var setting = await db.HolidaySettings.AsNoTracking().FirstOrDefaultAsync(item => item.Year == year, ct);
+        return setting is null ? (false, null) : (setting.UseWinterSolstice, setting.WinterSolsticeDate);
+    }
+
+    public async Task<HolidaySetting> SaveSettingsAsync(int year, bool useWinterSolstice, DateOnly? winterSolsticeDate,
+        CancellationToken ct = default)
+    {
+        if (useWinterSolstice && winterSolsticeDate is null)
+        {
+            throw new InvalidOperationException("選了冬節就要填日期");
+        }
+
+        if (winterSolsticeDate is DateOnly date && date.Year != year)
+        {
+            throw new InvalidOperationException("冬節日期必須落在該年份");
+        }
+
+        var setting = await db.HolidaySettings.FirstOrDefaultAsync(item => item.Year == year, ct);
+        if (setting is null)
+        {
+            setting = new HolidaySetting { Year = year };
+            db.HolidaySettings.Add(setting);
+        }
+
+        setting.UseWinterSolstice = useWinterSolstice;
+        setting.WinterSolsticeDate = useWinterSolstice ? winterSolsticeDate : null;
+        setting.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        return setting;
+    }
+
     public async Task<SyncHolidayOutcome> SyncAsync(int year, bool useWinterSolstice, DateOnly? winterSolsticeDate,
         CancellationToken ct = default)
     {
-        if (year is < 2000 or > 2100)
-        {
-            throw new InvalidOperationException("年份必須在 2000–2100 之間");
-        }
-
         if (useWinterSolstice && winterSolsticeDate is null)
         {
             throw new InvalidOperationException("選了冬節就要填日期");
@@ -101,6 +130,9 @@ public sealed class HolidayCalendarService(
 
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+
+        // 記住這次的選擇，下次打開頁面直接顯示。
+        await SaveSettingsAsync(year, useWinterSolstice, winterSolsticeDate, ct);
 
         logger.LogInformation("Synced holidays for {Year}: {Inserted} inserted, {Expired} expired",
             year, inserted, existing.Count);

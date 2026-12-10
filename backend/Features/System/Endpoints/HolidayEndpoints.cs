@@ -10,6 +10,8 @@ public static class HolidayEndpoints
     public static void MapHolidayEndpoints(this RouteGroupBuilder group)
     {
         group.MapGet("/holidays", ListAsync).RequireAuthorization("admin");
+        group.MapGet("/holidays/settings", GetSettingsAsync).RequireAuthorization("admin");
+        group.MapPut("/holidays/settings", SaveSettingsAsync).RequireAuthorization("admin");
         group.MapPost("/holidays/sync", SyncAsync).RequireAuthorization("admin");
         group.MapPost("/holidays", CreateAsync).RequireAuthorization("admin");
         group.MapPut("/holidays/{id:guid}", UpdateAsync).RequireAuthorization("admin");
@@ -21,6 +23,22 @@ public static class HolidayEndpoints
     {
         var holidays = await service.ListAsync(year, ct);
         return TypedResults.Ok(holidays.Select(ToDto).ToList());
+    }
+
+    private static async Task<Ok<HolidaySettingsDto>> GetSettingsAsync(int year, HolidayCalendarService service,
+        CancellationToken ct = default)
+    {
+        var (useWinterSolstice, date) = await service.GetSettingsAsync(year, ct);
+        return TypedResults.Ok(new HolidaySettingsDto(year, useWinterSolstice, date));
+    }
+
+    private static async Task<Ok<HolidaySettingsDto>> SaveSettingsAsync(SaveHolidaySettingsRequest request,
+        HolidayCalendarService service, CancellationToken ct = default)
+    {
+        var setting = await service.SaveSettingsAsync(request.Year, request.UseWinterSolstice,
+            request.WinterSolsticeDate, ct);
+        return TypedResults.Ok(new HolidaySettingsDto(setting.Year, setting.UseWinterSolstice,
+            setting.WinterSolsticeDate));
     }
 
     private static async Task<Ok<SyncHolidaysResult>> SyncAsync(SyncHolidaysRequest request,
@@ -61,6 +79,10 @@ public static class HolidayEndpoints
 
 // DTOs
 public sealed record HolidayDto(Guid Id, DateOnly Date, string Name, string Kind, bool Enabled, string Source);
+
+public sealed record HolidaySettingsDto(int Year, bool UseWinterSolstice, DateOnly? WinterSolsticeDate);
+
+public sealed record SaveHolidaySettingsRequest(int Year, bool UseWinterSolstice, DateOnly? WinterSolsticeDate);
 
 public sealed record SyncHolidaysRequest(int Year, bool UseWinterSolstice, DateOnly? WinterSolsticeDate);
 

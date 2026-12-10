@@ -139,7 +139,7 @@ frontend/
 - **單一 DbContext** — `ErpDbContext`，所有實體統一註冊
 - 所有表在同一個 PostgreSQL 數據庫中
 - 表命名：`{module_}table_name`（下劃線小寫），如 `identity_users`、`attendance_records`
-- 主鍵：`Guid` 類型，字段名 `id`
+- 主鍵：`Guid` 類型，字段名 `id`；例外：`attendance_holiday_settings` 用 `int` 年份當主鍵（`ValueGeneratedNever`）
 - 審計字段：`created_at` / `updated_at`
 - 軟刪除：`is_deleted` + `deleted_at`（僅需要軟刪除的實體）；軟刪除實體上的唯一索引必須帶過濾器 `.HasFilter("\"IsDeleted\" = false")`（現有 `identity_users.username`、`identity_roles.name`），否則「刪掉再建同名」會撞索引直接 500。新增唯一欄位時照此辦理。
 - **不建外鍵（死規定）**：資料庫一律不建 `FOREIGN KEY` 約束。EF 的導航屬性、`Include()` 聯表 SQL 由模型生成，不依賴資料庫約束；清表、刪資料不受約束順序限制。新增關聯時只加欄位 + `HasOne/HasMany`，若 migration 仍產生 FK，就在同一支 migration 用 `ALTER TABLE ... DROP CONSTRAINT IF EXISTS` 補掉；資料完整性由程式保證（寫入前先查存在）。

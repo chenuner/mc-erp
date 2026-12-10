@@ -5,7 +5,9 @@ import AppIcon from '@/components/AppIcon.vue'
 import {
   createHoliday,
   deleteHoliday,
+  getHolidaySettings,
   listHolidays,
+  saveHolidaySettings,
   syncHolidays,
   updateHoliday,
   type HolidayDto,
@@ -35,11 +37,28 @@ function weekdayOf(date: string) {
 async function load() {
   loading.value = true
   try {
-    holidays.value = await listHolidays(year.value)
+    const [rows, settings] = await Promise.all([listHolidays(year.value), getHolidaySettings(year.value)])
+    holidays.value = rows
+    winterSolstice.value = settings.useWinterSolstice ? 'winter' : 'christmas'
+    winterDate.value = settings.winterSolsticeDate ?? ''
   } catch {
     holidays.value = []
   } finally {
     loading.value = false
+  }
+}
+
+async function saveSettings() {
+  // 還沒選日期就先不存，等選了日期再一起寫。
+  if (winterSolstice.value === 'winter' && !winterDate.value) return
+  try {
+    await saveHolidaySettings({
+      year: year.value,
+      useWinterSolstice: winterSolstice.value === 'winter',
+      winterSolsticeDate: winterSolstice.value === 'winter' ? winterDate.value : null,
+    })
+  } catch {
+    /* 攔截器已提示 */
   }
 }
 
@@ -175,7 +194,7 @@ onMounted(load)
         <el-select v-model="year" style="width: 120px" @change="changeYear">
           <el-option v-for="option in yearOptions" :key="option" :label="`${option} 年`" :value="option" />
         </el-select>
-        <el-radio-group v-model="winterSolstice">
+        <el-radio-group v-model="winterSolstice" @change="saveSettings">
           <el-radio-button value="christmas">聖誕節</el-radio-button>
           <el-radio-button value="winter">冬節</el-radio-button>
         </el-radio-group>
@@ -186,13 +205,14 @@ onMounted(load)
           value-format="YYYY-MM-DD"
           placeholder="冬節日期"
           style="width: 150px"
+          @change="saveSettings"
         />
         <el-button type="primary" :loading="syncing" @click="sync">
           <AppIcon name="refresh-cw" :size="14" style="margin-right: 4px" />同步 1823
         </el-button>
-        <el-button @click="openCreate">
+        <!-- <el-button @click="openCreate">
           <AppIcon name="plus" :size="14" style="margin-right: 4px" />新增假日
-        </el-button>
+        </el-button> -->
       </div>
 
       <el-alert

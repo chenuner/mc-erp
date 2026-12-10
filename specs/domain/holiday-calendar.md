@@ -64,9 +64,22 @@ e.HasIndex(h => new { h.Year, h.Date }).IsUnique().HasFilter("\"IsDeleted\" = fa
 - 不建外鍵（AGENTS 死規定）。資料完整性由 Service 在寫入前查重保證。
 - 查詢不用手動過濾；過期行保留在庫裡，頁面不顯示。
 
+### 3.1 年份選擇（`attendance_holiday_settings`）
+
+| 欄位 | 型別 | 說明 |
+|---|---|---|
+| `Year` | integer PK | `ValueGeneratedNever`，不建 identity |
+| `UseWinterSolstice` | boolean | 該年用冬節替代聖誕節 |
+| `WinterSolsticeDate` | date NULL | 選冬節時必填 |
+| `UpdatedAt` | timestamptz | 最後保存時間 |
+
+- 只記「今年的勞工假用哪個」；不影響已生成的假期行，同步時才用它決定替換哪一天。
+- 頁面切換 radio 或選日期時立刻保存，重新打開頁面、切換年份都會回到上次的選擇。
+- 同步成功後也寫一次，保持兩邊一致。
+
 ## 4. 同步流程
 
-1. 管理員在頁面選年份、選「聖誕節／冬節」；選冬節時必須填日期，系統不猜（冬至日期每年不同，不引入農曆庫）。
+1. 管理員在頁面選年份、選「聖誕節／冬節」；選冬節時必須填日期，系統不猜（冬至日期每年不同，不引入農曆庫）。選擇會存進 `attendance_holiday_settings`。
 2. 後端**先抓、先解析成功**（這一步在事務之外，失敗就直接報錯、庫完全不動）。
 3. 成功後開一個事務：
    - 該年所有未軟刪除的行設 `IsDeleted = true`、`DeletedAt = now`；
@@ -135,13 +148,15 @@ summary.LaborLeaveDays = group.Count(record => record.IsLaborLeave);
 | 方法 | 路徑 | 說明 |
 |---|---|---|
 | GET | `/api/system/holidays?year=2026` | 未過期的行，按日期排序 |
+| GET | `/api/system/holidays/settings?year=2026` | 該年用冬節還是聖誕節；沒有記錄就回預設（聖誕節、null） |
+| PUT | `/api/system/holidays/settings` | body `{ year, useWinterSolstice, winterSolsticeDate? }`，upsert |
 | POST | `/api/system/holidays/sync` | body `{ year, useWinterSolstice, winterSolsticeDate? }` |
 | POST | `/api/system/holidays` | 手動新增 `{ date, name, enabled }` |
 | PUT | `/api/system/holidays/{id}` | 改日期／名稱／啟用 |
 | DELETE | `/api/system/holidays/{id}` | 軟刪除（`IsDeleted`，不是硬刪） |
 
-- DTO：`HolidayDto(Guid Id, DateOnly Date, string Name, string Kind, bool Enabled, string Source)`；`SyncHolidaysRequest(int Year, bool UseWinterSolstice, DateOnly? WinterSolsticeDate)`；`HolidayRequest(DateOnly Date, string Name, bool Enabled)`。
-- 驗證：`Year` 2000–2100；`UseWinterSolstice && WinterSolsticeDate is null` → 400；冬節日期的年份必須等於 `Year`。
+- DTO：`HolidayDto(Guid Id, DateOnly Date, string Name, string Kind, bool Enabled, string Source)`；`SyncHolidaysRequest(int Year, bool UseWinterSolstice, DateOnly? WinterSolsticeDate)`；`SaveHolidaySettingsRequest(int Year, bool UseWinterSolstice, DateOnly? WinterSolsticeDate)`；`HolidaySettingsDto(...)`；`HolidayRequest(DateOnly Date, string Name, bool Enabled)`。
+- 驗證：`UseWinterSolstice && WinterSolsticeDate is null` → 400；冬節日期的年份必須等於 `Year`。年份不做 2000–2100 之類的防禦性校驗（錯年份只會多一條無用記錄，`1823` 對不上的年份本來就回「尚未公布」）。
 - 錯誤一律 `throw` 業務異常（`ExceptionProblemFilter` 轉 400），不 `BadRequest<string>`。
 - `system.http` 補至少同步、新增、刪除三個範例。
 
@@ -150,7 +165,7 @@ summary.LaborLeaveDays = group.Count(record => record.IsLaborLeave);
 - `frontend/src/views/system/HolidayCalendarView.vue`（新）、`frontend/src/api/system.ts`（加 API）、菜單與路由（見第 1 節）。
 - 頁面元素：
   - 年份選擇（預設今年）；「法定 N 天」徽章，和該年應有天數（2025=14、2026–2027=15、2028–2029=16、≥2030=17）對不上就標警示。
-  - 「聖誕節／冬節」radio；冬節時顯示日期輸入（必填）。
+  - 「聖誕節／冬節」radio；冬節時顯示日期輸入（必填）。切換或選日期後即時保存，年份切換時載入該年的選擇。
   - 「同步」按鈕（二次確認，文案說明會把該年舊記錄標成過期再寫入）。
   - 表格：日期、星期、名稱、類型（法定／公眾）、啟用開關、來源、操作（編輯／刪除）。
   - 「新增假日」對話框：日期、名稱、啟用。

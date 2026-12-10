@@ -139,6 +139,20 @@ export async function syncHolidays(payload: SyncHolidaysRequest): Promise<SyncHo
   return (await request.post('/system/holidays/sync', payload)) as SyncHolidaysResult
 }
 
+export interface HolidaySettings {
+  year: number
+  useWinterSolstice: boolean
+  winterSolsticeDate: string | null
+}
+
+export async function getHolidaySettings(year: number): Promise<HolidaySettings> {
+  return (await request.get('/system/holidays/settings', { params: { year } })) as HolidaySettings
+}
+
+export async function saveHolidaySettings(payload: HolidaySettings): Promise<HolidaySettings> {
+  return (await request.put('/system/holidays/settings', payload)) as HolidaySettings
+}
+
 export async function createHoliday(payload: HolidayRequest): Promise<HolidayDto> {
   return (await request.post('/system/holidays', payload)) as HolidayDto
 }

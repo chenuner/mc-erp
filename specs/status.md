@@ -28,7 +28,7 @@
 | Storage | 按地盤 / 帳戶的檔案權限（FilePermission） | ❌ 未實現，目前只有 Admin / 非 Admin 粗粒度 | — |
 | Storage | 上傳類別的限制 | ✅ 只能落在白名單分組（支出分類／票據類型／地盤分類／考勤卡圖片），其他分組一律拒絕；Accounting 分組另需 Admin | `FileService.上传Async` |
 | System | 系統字典：分組管理 + 字典項 CRUD，字典值自動編號、可調整排序；**字典項支援上級（`ParentId`）**，同分組內多層（地盤「牛房 → 一樓 / 二樓」），識別碼按層級自動編成 1、1.1、1.1.1，換上級自動重新編號；上級停用時下級一併不可選（`EnsureEnabledAsync`，歷史資料不受影響）；接口不重複返回字典名稱，前端按 id 映射（`dictText()`） | ✅ 可用（字典頁樹形顯示；會計票據、考勤地盤／職位、文件庫類別、字典上級一律用樹形下拉 `DictTreeSelect`） | `SysDictGroupService` / `SysDictService` / `frontend/src/utils/dicts.ts` / `frontend/src/components/DictTreeSelect.vue` |
-| System | 假期日曆：`attendance_holidays`，1823 ical 同步（先抓成功才把舊記錄標成已刪除）、逐年維護、可改日期／名稱、逐天開關、選冬節或聖誕節；法定＝勞工假，未開啟的公眾假日不補打卡明細；入口「系統設置 → 基礎數據 → 假期日曆」（僅 Admin） | ✅ 可用 | `HolidayCalendarService` / `HolidayRules` / `POST /api/system/holidays/sync` / `frontend/src/views/system/HolidayCalendarView.vue` |
+| System | 假期日曆：`attendance_holidays` + `attendance_holiday_settings`，1823 ical 同步（先抓成功才把舊記錄標成已刪除）、逐年維護、可改日期／名稱、逐天開關、選冬節或聖誕節（選擇持久化）；法定＝勞工假，未開啟的公眾假日不補打卡明細；入口「系統設置 → 基礎數據 → 假期日曆」（僅 Admin） | ✅ 可用 | `HolidayCalendarService` / `HolidayRules` / `POST /api/system/holidays/sync` / `GET,PUT /api/system/holidays/settings` / `frontend/src/views/system/HolidayCalendarView.vue` |
 | 前端 | 登入、工作台、考勤、會計、文件、字典、用戶、假期日曆頁 | ✅ 可用 | `frontend/src/views` |
 
 ---
