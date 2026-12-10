@@ -3,6 +3,7 @@ using MC.Erp.Common;
 using MC.Erp.Common.Errors;
 using MC.Erp.Common.Http;
 using MC.Erp.Common.Security;
+using MC.Erp.Common.Infrastructure.Holidays;
 using MC.Erp.Common.Infrastructure.Ocr;
 using MC.Erp.Features.Accounting.Endpoints;
 using MC.Erp.Features.Accounting.Repositories;
@@ -151,6 +152,13 @@ builder.Services.AddScoped<ISysDictRepository, SysDictRepository>();
 builder.Services.AddScoped<ISysDictGroupRepository, SysDictGroupRepository>();
 builder.Services.AddScoped<SysDictService>();
 builder.Services.AddScoped<SysDictGroupService>();
+
+// 假期日曆：1823 公眾假期 ical，只在管理員手動同步時調用
+builder.Services.AddHttpClient<PublicHolidayClient>(client =>
+{
+    client.BaseAddress = new Uri("https://www.1823.gov.hk/common/");
+    client.Timeout = TimeSpan.FromSeconds(15);
+});
 
 // 健康檢查
 builder.Services.AddHealthChecks()
