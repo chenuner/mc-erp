@@ -26,6 +26,8 @@ public sealed class ErpDbContext(DbContextOptions<ErpDbContext> options) : DbCon
     // System（系統級字典及其他系統配置）
     public DbSet<SysDict> SysDicts => Set<SysDict>();
     public DbSet<SysDictGroup> SysDictGroups => Set<SysDictGroup>();
+    public DbSet<Holiday> Holidays => Set<Holiday>();
+    public DbSet<HolidaySetting> HolidaySettings => Set<HolidaySetting>();
 
     // Storage
     public DbSet<FileItem> FileItems => Set<FileItem>();
@@ -226,6 +228,27 @@ public sealed class ErpDbContext(DbContextOptions<ErpDbContext> options) : DbCon
             e.HasIndex(d => d.Enabled).HasDatabaseName("idx_sys_dict_enabled");
             e.HasIndex(d => d.ParentId).HasDatabaseName("idx_sys_dict_parent");
             e.HasQueryFilter(d => !d.IsDeleted);
+        });
+
+        // System 模塊：年度假期日曆
+        modelBuilder.Entity<Holiday>(e =>
+        {
+            e.ToTable("attendance_holidays");
+            e.Property(h => h.Name).HasMaxLength(50);
+            e.Property(h => h.Kind).HasConversion<string>().HasMaxLength(20);
+            e.Property(h => h.Source).HasConversion<string>().HasMaxLength(20);
+            e.Property(h => h.ExternalUid).HasMaxLength(80);
+            e.HasQueryFilter(h => !h.IsDeleted);
+            // 同一年同一日只能有一條有效記錄；軟刪除的舊行不佔用索引
+            e.HasIndex(h => new { h.Year, h.Date }).IsUnique().HasFilter("\"IsDeleted\" = false");
+        });
+
+        // System 模塊：每年用冬節還是聖誕節
+        modelBuilder.Entity<HolidaySetting>(e =>
+        {
+            e.ToTable("attendance_holiday_settings");
+            e.HasKey(setting => setting.Year);
+            e.Property(setting => setting.Year).ValueGeneratedNever();
         });
 
         // Storage 模塊

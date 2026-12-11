@@ -2,6 +2,7 @@
 @token = REPLACE_WITH_LOCAL_ADMIN_TOKEN
 @groupId = REPLACE_WITH_GROUP_ID
 @dictId = REPLACE_WITH_DICT_ID
+@holidayId = REPLACE_WITH_HOLIDAY_ID
 
 ### 分組列表（含字典項數量）
 GET {{baseUrl}}/api/system/dict-groups
@@ -64,4 +65,48 @@ Authorization: Bearer {{token}}
 
 ### 刪除分組（僅允許空分組）
 DELETE {{baseUrl}}/api/system/dict-groups/{{groupId}}
+Authorization: Bearer {{token}}
+
+### 取某年假期（未過期的行，按日期排序）
+GET {{baseUrl}}/api/system/holidays?year=2026
+Authorization: Bearer {{token}}
+
+### 取某年的選擇：用冬節還是聖誕節
+GET {{baseUrl}}/api/system/holidays/settings?year=2026
+Authorization: Bearer {{token}}
+
+### 保存某年的選擇（選冬節時必須帶日期）
+PUT {{baseUrl}}/api/system/holidays/settings
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "year": 2026,
+  "useWinterSolstice": true,
+  "winterSolsticeDate": "2026-12-21"
+}
+
+### 從 1823 同步（會把該年舊記錄標成過期，抓取失敗則不動資料）
+POST {{baseUrl}}/api/system/holidays/sync
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "year": 2026,
+  "useWinterSolstice": false
+}
+
+### 手動新增假日（預設公眾、啟用）
+POST {{baseUrl}}/api/system/holidays
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "date": "2026-12-22",
+  "name": "冬節",
+  "enabled": true
+}
+
+### 刪除（軟刪除，歷史行不顯示）
+DELETE {{baseUrl}}/api/system/holidays/{{holidayId}}
 Authorization: Bearer {{token}}

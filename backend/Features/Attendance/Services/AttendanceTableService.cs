@@ -103,7 +103,7 @@ public sealed class AttendanceTableService(ErpDbContext db, SysDictService dicts
     /// 按該員工該月「全部」打卡明細重算薪酬表，按（職位 × 地盤）分組，每個組合一行。
     /// 同一個人在兩個地盤做過就是兩行，各自算工數、O.T.、MPF 和實付；
     /// 公式對工數是線性的，所以分行之後各行的合計和未分組時一致。
-    /// 勞工假不在考勤卡上，沿用該行原有的值；備註也保留。找不到對應組合的行整行刪掉。
+    /// 勞工假 = 該組打勾的明細數；備註保留。找不到對應組合的行整行刪掉。
     /// </summary>
     public async Task<List<MonthlyWorkSummary>> RecomputePayrollAsync(Guid workerId, int year, int month,
         CancellationToken ct, bool removeWhenEmpty = false)
@@ -130,7 +130,7 @@ public sealed class AttendanceTableService(ErpDbContext db, SysDictService dicts
             return [];
         }
 
-        // 依（職位 × 地盤）找回舊行，保住人工填的勞工假和備註。
+        // 依（職位 × 地盤）找回舊行，保住備註。
         // 這個組合的索引不是唯一的（歷史資料或併發重算都可能留下重複行），
         // 用 ToDictionary 會直接拋例外讓整次重算失敗；重複的只保留第一行，其餘當作沒有明細一併刪掉。
         var reusable = new Dictionary<(Guid? PositionDictId, Guid? SiteDictId), MonthlyWorkSummary>();
@@ -157,11 +157,13 @@ public sealed class AttendanceTableService(ErpDbContext db, SysDictService dicts
             summary.Position = group.First().Position?.Label ?? summary.Position;
             summary.SiteDictId = group.Key.SiteDictId;
             summary.Site = group.First().Site?.Label ?? summary.Site;
+            // 勞工假以該組明細的打勾數為準：打勾的假日明細不再算工數，但計 1 天勞工假，總工數不變。
+            summary.LaborLeaveDays = group.Count(record => record.IsLaborLeave);
             AttendanceRules.ApplyPayroll(summary, worker.DailyWage,
                 AttendanceRules.WorkDaysOf(group), group.Sum(record => record.OvertimeHours));
             rows.Add(summary);
         }
-        // 組合已經沒有明細了，整行移除（該行的人工勞工假也一併消失——分組變動的必然結果）
+        // 組合已經沒有明細了，整行移除（該行的勞工假也一併消失——分組變動的必然結果）
         db.MonthlyWorkSummaries.RemoveRange(reusable.Values.Concat(duplicates));
         await db.SaveChangesAsync(ct);
         return rows;

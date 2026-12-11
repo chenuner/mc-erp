@@ -97,3 +97,70 @@ export async function reorderSysDicts(groupName: string, ids: string[]): Promise
 export async function deleteSysDict(id: string): Promise<void> {
   await request.delete(`/system/dicts/${id}`)
 }
+
+/** 法定假日 = 勞工假；公眾假日 = 公司可自行決定是否跟隨。 */
+export type HolidayKind = 'statutory' | 'public'
+/** ical = 由 1823 同步；manual = 手工新增或冬節。 */
+export type HolidaySource = 'ical' | 'manual'
+
+export interface HolidayDto {
+  id: string
+  date: string
+  name: string
+  kind: HolidayKind
+  enabled: boolean
+  source: HolidaySource
+}
+
+export interface HolidayRequest {
+  date: string
+  name: string
+  enabled?: boolean
+}
+
+export interface SyncHolidaysRequest {
+  year: number
+  useWinterSolstice: boolean
+  winterSolsticeDate?: string | null
+}
+
+export interface SyncHolidaysResult {
+  inserted: number
+  expired: number
+  warnings: string[]
+  holidays: HolidayDto[]
+}
+
+export async function listHolidays(year: number): Promise<HolidayDto[]> {
+  return (await request.get('/system/holidays', { params: { year } })) as HolidayDto[]
+}
+
+export async function syncHolidays(payload: SyncHolidaysRequest): Promise<SyncHolidaysResult> {
+  return (await request.post('/system/holidays/sync', payload)) as SyncHolidaysResult
+}
+
+export interface HolidaySettings {
+  year: number
+  useWinterSolstice: boolean
+  winterSolsticeDate: string | null
+}
+
+export async function getHolidaySettings(year: number): Promise<HolidaySettings> {
+  return (await request.get('/system/holidays/settings', { params: { year } })) as HolidaySettings
+}
+
+export async function saveHolidaySettings(payload: HolidaySettings): Promise<HolidaySettings> {
+  return (await request.put('/system/holidays/settings', payload)) as HolidaySettings
+}
+
+export async function createHoliday(payload: HolidayRequest): Promise<HolidayDto> {
+  return (await request.post('/system/holidays', payload)) as HolidayDto
+}
+
+export async function updateHoliday(id: string, payload: HolidayRequest): Promise<HolidayDto> {
+  return (await request.put(`/system/holidays/${id}`, payload)) as HolidayDto
+}
+
+export async function deleteHoliday(id: string): Promise<void> {
+  await request.delete(`/system/holidays/${id}`)
+}

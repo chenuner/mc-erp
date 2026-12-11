@@ -5,7 +5,7 @@
 > 原則：**簡單分層，夠用就好。**
 >
 > 本文件只放「跨模組的結構約定」。**單一模組的業務規則在各模組文件**，改哪一塊就只讀那一份：
-> [考勤](domain/attendance.md)、[會計](domain/accounting.md)、[文件](domain/storage.md)、[系統字典](domain/system-dict.md)。
+> [考勤](domain/attendance.md)、[會計](domain/accounting.md)、[文件](domain/storage.md)、[系統字典](domain/system-dict.md)、[假期日曆](domain/holiday-calendar.md)。
 >
 > 哪些已實現、哪些未接線見 [status.md](./status.md)。
 
@@ -82,6 +82,7 @@ backend/
 │   ├── Domain/                 # 基類：Entity / AuditableEntity
 │   ├── Files/                  # 上傳上限（UploadLimits）+ 圖片檔頭判定（ImageContent）
 │   ├── Infrastructure/Ocr/     # IOcrService / 共用 Document Intelligence client / 考勤卡解析
+│   ├── Infrastructure/Holidays/ # PublicHolidayClient（1823 ical 下載 + 解析，覆蓋 2025–2027）
 │   ├── Security/               # JWT / 密碼哈希 / 當前用戶上下文
 │   └── SeedData.cs             # 啟動時遷移 + 初始管理員
 ├── Features/                   # 業務模組
@@ -105,9 +106,9 @@ backend/
 │   │   ├── Services/           # IFileStorage / LocalFileStorage / FileService
 │   │   └── Entities/           # FileItem
 │   └── System/
-│       ├── Endpoints/          # 字典分組 + 字典項 CRUD
-│       ├── Services/           # SysDictGroupService / SysDictService
-│       ├── Entities/           # SysDictGroup / SysDict（SysDict.ParentId 做分組內的層級，只建導航不建 FK）
+│       ├── Endpoints/          # 字典分組 + 字典項 CRUD / 假期日曆（含 1823 同步）
+│       ├── Services/           # SysDictGroupService / SysDictService / HolidayCalendarService / HolidayRules
+│       ├── Entities/           # SysDictGroup / SysDict（SysDict.ParentId 做分組內的層級，只建導航不建 FK）/ Holiday
 │       └── Repositories/       # ISysDictGroupRepository / ISysDictRepository + 實現
 └── Data/
     └── ErpDbContext.cs         # 單一 DbContext，所有實體在這裡註冊
@@ -138,7 +139,7 @@ frontend/
 - **單一 DbContext** — `ErpDbContext`，所有實體統一註冊
 - 所有表在同一個 PostgreSQL 數據庫中
 - 表命名：`{module_}table_name`（下劃線小寫），如 `identity_users`、`attendance_records`
-- 主鍵：`Guid` 類型，字段名 `id`
+- 主鍵：`Guid` 類型，字段名 `id`；例外：`attendance_holiday_settings` 用 `int` 年份當主鍵（`ValueGeneratedNever`）
 - 審計字段：`created_at` / `updated_at`
 - 軟刪除：`is_deleted` + `deleted_at`（僅需要軟刪除的實體）；軟刪除實體上的唯一索引必須帶過濾器 `.HasFilter("\"IsDeleted\" = false")`（現有 `identity_users.username`、`identity_roles.name`），否則「刪掉再建同名」會撞索引直接 500。新增唯一欄位時照此辦理。
 - **不建外鍵（死規定）**：資料庫一律不建 `FOREIGN KEY` 約束。EF 的導航屬性、`Include()` 聯表 SQL 由模型生成，不依賴資料庫約束；清表、刪資料不受約束順序限制。新增關聯時只加欄位 + `HasOne/HasMany`，若 migration 仍產生 FK，就在同一支 migration 用 `ALTER TABLE ... DROP CONSTRAINT IF EXISTS` 補掉；資料完整性由程式保證（寫入前先查存在）。
@@ -196,3 +197,4 @@ User ─┬─ UserRole ── Role ── RolePermission ── Permission
 | 收據、OCR、裁剪上傳、ZIP 提取 | [domain/accounting.md](domain/accounting.md) |
 | 文件上傳、MD5 去重、下載 | [domain/storage.md](domain/storage.md) |
 | 字典分組、層級、樹形下拉、分類篩選、停用 | [domain/system-dict.md](domain/system-dict.md) |
+| 假期日曆、法定假日、1823 同步、冬節 | [domain/holiday-calendar.md](domain/holiday-calendar.md) |

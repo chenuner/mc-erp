@@ -20,6 +20,9 @@ public static class AttendanceRules
     /// <summary>由考勤卡導入的打卡明細都會帶這個備註，方便在打卡明細列表上認出來源。</summary>
     public const string ImportedRemark = "考勤卡導入";
 
+    /// <summary>假日補出來的打卡明細用這個備註，和正常導入的明細分開。</summary>
+    public const string HolidayRemark = "法定假日";
+
     /// <summary>香港時區偏移。資料庫存 UTC，而卡上印的是香港時間。</summary>
     private static readonly TimeSpan HongKongOffset = TimeSpan.FromHours(8);
 
@@ -54,12 +57,35 @@ public static class AttendanceRules
             ClockInTime = clockIn,
             ClockOutTime = clockOut,
             OvertimeHours = OvertimeHoursOf(punch),
-            // 考勤卡只有打卡時間，沒有假期資訊，所以導入的明細一律不是勞工假
+            // 考勤卡只有打卡時間，沒有假期資訊；導入時一律不是勞工假，由同步服務按假日日曆再打勾
             IsLaborLeave = false,
             Remark = ImportedRemark,
             SourceScanId = sourceScanId
         };
     }
+
+    /// <summary>
+    /// 假日補出來的一筆打卡明細：09:00–17:00（香港時間）、勞工假、備註「法定假日」。
+    /// 職位和地盤用本次同步的值，來源掃描記本卡，重新同步時會連同這筆一起替換。
+    /// </summary>
+    public static AttendanceRecord HolidayRecord(int year, int month, int day, Guid workerId, Guid siteDictId,
+        Guid? positionDictId, Guid sourceScanId) => new()
+    {
+        WorkerId = workerId,
+        SiteDictId = siteDictId,
+        PositionDictId = positionDictId,
+        ClockInTime = HongKong(year, month, day, new TimeOnly(9, 0)),
+        ClockOutTime = HongKong(year, month, day, new TimeOnly(17, 0)),
+        IsLaborLeave = true,
+        Remark = HolidayRemark,
+        SourceScanId = sourceScanId,
+    };
+
+    /// <summary>
+    /// 這張卡沒打卡、該員工當天也沒有任何明細時才補；已經有明細就只回提醒，不重複計工數。
+    /// </summary>
+    public static bool ShouldCreateHolidayRecord(bool thisCardHasPunch, bool workerAlreadyHasRecord) =>
+        !thisCardHasPunch && !workerAlreadyHasRecord;
 
     /// <summary>
     /// 加班時數＝加班下班 − 加班上班。只有一邊就當沒有加班；
@@ -89,7 +115,7 @@ public static class AttendanceRules
 
     /// <summary>
     /// 按打卡明細重算薪酬表的計算欄位：工數、總工數、O.T.、MPF、實付人工、總數。
-    /// 勞工假不在考勤卡上，所以不覆寫，用薪酬表原有的值；Remark 也保持不變。
+    /// 勞工假由呼叫端先按明細打勾數填好，這裡只讀不寫；Remark 也保持不變。
     /// 公式：總工數 = 工數 + 勞工假；OT 時薪 = 日薪 ÷ 8 × 1.5，OT 金額 = O.T. 小時 × OT 時薪；
     /// MPF = (工數 + 勞工假) × 50（僱主、僱員各一份）；
     /// 實付人工 = 日薪 × 總工數 − MPF（僱員）+ OT 金額；

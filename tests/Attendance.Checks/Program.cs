@@ -3,11 +3,13 @@ using System.Globalization;
 using System.Text.Json;
 using Azure.AI.DocumentIntelligence;
 using MC.Erp.Common;
+using MC.Erp.Common.Infrastructure.Holidays;
 using MC.Erp.Common.Infrastructure.Ocr;
 using MC.Erp.Features.Attendance.Endpoints;
 using MC.Erp.Features.Attendance.Entities;
 using MC.Erp.Features.Attendance.Services;
 using MC.Erp.Features.System.Entities;
+using MC.Erp.Features.System.Services;
 
 var checks = 0;
 void Check(bool condition, string message)
@@ -372,5 +374,106 @@ Check(totalsNode.GetProperty("workDays").GetDecimal() == 22m && totalsNode.GetPr
     "Payroll totals are serialized next to items and cover the whole filtered result");
 Check(!totalsNode.TryGetProperty("dailyWage", out _),
     "Payroll totals never add up the per-person daily wage");
+
+// --- 假期日曆規則 ---
+static PublicHolidayDay[] Feed(params (string Date, string Name)[] items) => items
+    .Select(item => new PublicHolidayDay(
+        DateOnly.ParseExact(item.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture), item.Name, ""))
+    .ToArray();
+
+var feed2026 = Feed(
+    ("2026-01-01", "一月一日"), ("2026-02-17", "農曆年初一"), ("2026-02-18", "農曆年初二"),
+    ("2026-02-19", "農曆年初三"), ("2026-04-03", "耶穌受難節"), ("2026-04-04", "耶穌受難節翌日"),
+    ("2026-04-06", "清明節翌日"), ("2026-04-07", "復活節星期一翌日"), ("2026-05-01", "勞動節"),
+    ("2026-05-25", "佛誕翌日"), ("2026-06-19", "端午節"), ("2026-07-01", "香港特別行政區成立紀念日"),
+    ("2026-09-26", "中秋節翌日"), ("2026-10-01", "國慶日"), ("2026-10-19", "重陽節翌日"),
+    ("2026-12-25", "聖誕節"), ("2026-12-26", "聖誕節後第一個周日"));
+
+var built2026 = HolidayRules.Build(feed2026, 2026, new HolidayChoice(false, null));
+Check(built2026.Days.Count(day => day.Kind == HolidayKind.Statutory) == 15, "2026 has 15 statutory holidays");
+Check(string.Join(",", built2026.Days.Where(day => day.Kind == HolidayKind.Statutory)
+        .OrderBy(day => day.Date).Select(day => day.Date.ToString("MM-dd"))) ==
+    "01-01,02-17,02-18,02-19,04-06,04-07,05-01,05-25,06-19,07-01,09-26,10-01,10-19,12-25,12-26",
+    "2026 statutory dates match the verified list");
+Check(built2026.Days.Single(day => day.Date == new DateOnly(2026, 4, 3)).Kind == HolidayKind.Public,
+    "Good Friday stays public but not statutory in 2026");
+Check(built2026.Days.Single(day => day.Date == new DateOnly(2026, 4, 3)).Enabled == false,
+    "The two extra public days start disabled");
+
+// 2027：初二 2/7 是周日不在名單，初四 2/9 補上；非 LNY 日期只需佔位
+var feed2027 = Feed(
+    ("2027-01-01", "一月一日"), ("2027-02-06", "農曆年初一"), ("2027-02-08", "農曆年初三"),
+    ("2027-02-09", "農曆年初四"), ("2027-03-26", "耶穌受難節"), ("2027-03-27", "耶穌受難節翌日"),
+    ("2027-03-29", "復活節星期一"), ("2027-04-05", "清明節"), ("2027-05-01", "勞動節"),
+    ("2027-05-13", "佛誕"), ("2027-06-09", "端午節"), ("2027-07-01", "香港特別行政區成立紀念日"),
+    ("2027-09-16", "中秋節翌日"), ("2027-10-01", "國慶日"), ("2027-10-08", "重陽節"),
+    ("2027-12-25", "聖誕節"), ("2027-12-26", "聖誕節後第一個周日"));
+
+var built2027 = HolidayRules.Build(feed2027, 2027, new HolidayChoice(false, null));
+Check(built2027.Warnings.Any(warning => warning.Contains("初四")), "2027 warns when 初二 is a Sunday and 初四 fills in");
+Check(built2027.Days.Where(day => day.Kind == HolidayKind.Statutory).Count() == 15, "2027 has 15 statutory holidays");
+
+// 2025：復活節星期一 2025 還不是法定
+var feed2025 = Feed(
+    ("2025-01-01", "一月一日"), ("2025-01-29", "農曆年初一"), ("2025-01-30", "農曆年初二"),
+    ("2025-01-31", "農曆年初三"), ("2025-04-04", "清明節"), ("2025-04-18", "耶穌受難節"),
+    ("2025-04-19", "耶穌受難節翌日"), ("2025-04-21", "復活節星期一"), ("2025-05-01", "勞動節"),
+    ("2025-05-05", "佛誕"), ("2025-05-31", "端午節"), ("2025-07-01", "香港特別行政區成立紀念日"),
+    ("2025-10-01", "國慶日"), ("2025-10-06", "中秋節翌日"), ("2025-10-29", "重陽節"),
+    ("2025-12-25", "聖誕節"), ("2025-12-26", "聖誕節後第一個周日"));
+
+var built2025 = HolidayRules.Build(feed2025, 2025, new HolidayChoice(false, null));
+Check(built2025.Days.Count(day => day.Kind == HolidayKind.Statutory) == 14, "2025 has 14 statutory holidays");
+Check(built2025.Days.Single(day => day.Date == new DateOnly(2025, 4, 21)).Kind == HolidayKind.Public,
+    "Easter Monday is statutory only from 2026");
+
+// 受難節按年份才計入法定
+Check(HolidayRules.IsStatutory("耶穌受難節", 2027) == false && HolidayRules.IsStatutory("耶穌受難節", 2028),
+    "Good Friday joins statutory holidays in 2028");
+Check(HolidayRules.IsStatutory("耶穌受難節翌日", 2029) == false && HolidayRules.IsStatutory("耶穌受難節翌日", 2030),
+    "Good Friday's second day joins in 2030");
+Check(HolidayRules.IsStatutory("復活節星期一", 2025) == false && HolidayRules.IsStatutory("復活節星期一", 2026),
+    "Easter Monday joins in 2026");
+
+// 空名單 → 零天，同步要在碰資料庫之前就拒絕
+Check(HolidayRules.Build([], 2026, new HolidayChoice(false, null)).Days.Count == 0,
+    "An empty feed yields no days so sync can refuse before touching the database");
+
+// 冬節替換
+var winter = HolidayRules.Build(feed2026, 2026, new HolidayChoice(true, new DateOnly(2026, 12, 22)));
+Check(winter.Days.Single(day => day.Date == new DateOnly(2026, 12, 25)) is { Kind: HolidayKind.Public, Enabled: false },
+    "Christmas becomes public/disabled when 冬節 is chosen");
+Check(winter.Days.Single(day => day.Name == "冬節") is { Kind: HolidayKind.Statutory, Enabled: true },
+    "Winter solstice replaces Christmas as the statutory day");
+
+// --- 假日明細與薪酬 ---
+var holidayRecord = AttendanceRules.HolidayRecord(2026, 5, 25, Guid.NewGuid(), Guid.NewGuid(), null, Guid.NewGuid());
+Check(holidayRecord.ClockInTime == new DateTime(2026, 5, 25, 1, 0, 0, DateTimeKind.Utc),
+    "09:00 Hong Kong is 01:00 UTC");
+Check(holidayRecord.ClockOutTime == new DateTime(2026, 5, 25, 9, 0, 0, DateTimeKind.Utc),
+    "17:00 Hong Kong is 09:00 UTC");
+Check(holidayRecord.IsLaborLeave && holidayRecord.Remark == "法定假日", "The supplement is an enabled labour-leave day");
+Check(!AttendanceRules.ShouldCreateHolidayRecord(true, false) &&
+      !AttendanceRules.ShouldCreateHolidayRecord(false, true) &&
+      AttendanceRules.ShouldCreateHolidayRecord(false, false),
+    "Create only when this card has no punch and the worker has no record that day");
+
+var holidayBatch = new List<AttendanceRecord>
+{
+    new() { ClockInTime = new DateTime(2026, 5, 25, 1, 0, 0, DateTimeKind.Utc), IsLaborLeave = true },
+    new() { ClockInTime = new DateTime(2026, 5, 26, 1, 0, 0, DateTimeKind.Utc) },
+    new() { ClockInTime = new DateTime(2026, 5, 27, 1, 0, 0, DateTimeKind.Utc) },
+};
+var holidaySummary = new MonthlyWorkSummary();
+holidaySummary.LaborLeaveDays = holidayBatch.Count(record => record.IsLaborLeave);
+AttendanceRules.ApplyPayroll(holidaySummary, 900m, AttendanceRules.WorkDaysOf(holidayBatch), 0m);
+Check(holidaySummary is { WorkDays: 2m, LaborLeaveDays: 1m, TotalWorkDays: 3m },
+    "A ticked holiday adds one labour-leave day and one total work day");
+
+// 月初的假日換成 UTC 後仍留在同一個香港月
+var newYear = AttendanceRules.HolidayRecord(2026, 1, 1, Guid.NewGuid(), Guid.NewGuid(), null, Guid.NewGuid());
+var (janStart, janEnd) = AttendanceRules.MonthRange(2026, 1);
+Check(newYear.ClockInTime >= janStart && newYear.ClockInTime < janEnd,
+    "A 1 January holiday stays inside the January Hong Kong month");
 
 Console.WriteLine($"PASS: {checks} attendance checks (no Azure calls)");

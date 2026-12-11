@@ -14,6 +14,7 @@
 | [design-system.md](./design-system.md) | 長什麼樣：視覺、組件、交互 | 寫前端頁面前 |
 | [domain/system-dict.md](./domain/system-dict.md) | 字典層級、識別碼、樹形下拉、停用傳播、按分類篩選 | 動字典、任何分類下拉或篩選時 |
 | [domain/attendance.md](./domain/attendance.md) | 打卡明細、工數與薪酬公式、考勤卡掃描與同步 | 動考勤 / 薪酬時 |
+| [domain/holiday-calendar.md](./domain/holiday-calendar.md) | 法定／公眾假日表、1823 同步、過期與啟用開關、假日明細補錄 | 動假期日曆 / 法定假日時 |
 | [domain/accounting.md](./domain/accounting.md) | 收據欄位、原圖裁剪、OCR、ZIP 提取 | 動會計收據時 |
 | [domain/storage.md](./domain/storage.md) | 文件元數據、MD5 去重、刪除語義、兩條下載路 | 動文件上傳 / 下載時 |
 
