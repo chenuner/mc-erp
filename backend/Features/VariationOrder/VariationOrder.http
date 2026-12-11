@@ -1,0 +1,58 @@
+@baseUrl = http://localhost:5209
+@token = REPLACE_WITH_LOCAL_ADMIN_TOKEN
+@orderId = REPLACE_WITH_VARIATION_ORDER_ID
+@siteCategoryId = REPLACE_WITH_SITE_CATEGORY_DICT_ID
+@beforePhotoId = REPLACE_WITH_FILE_ID
+
+### List (site optional; omit siteCategoryId = all sites; includes the selected site's whole subtree; date range optional)
+GET {{baseUrl}}/api/variation-orders?siteCategoryId={{siteCategoryId}}&startAt=2026-01-01T00:00:00Z&endAt=2026-12-31T00:00:00Z&page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+### List all sites (no site filter)
+GET {{baseUrl}}/api/variation-orders?page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+### Export data (no paging / no cap; same site subtree and date filters as the list)
+GET {{baseUrl}}/api/variation-orders/for-export?siteCategoryId={{siteCategoryId}}
+Authorization: Bearer {{token}}
+
+### Detail
+GET {{baseUrl}}/api/variation-orders/{{orderId}}
+Authorization: Bearer {{token}}
+
+### Create (event time and photos optional; site required; remark max 2000)
+POST {{baseUrl}}/api/variation-orders
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "siteCategoryDictId": "{{siteCategoryId}}",
+  "eventAt": "2026-01-01T10:00:00+08:00",
+  "beforeAt": "2026-01-01T09:00:00+08:00",
+  "afterAt": "2026-01-01T11:00:00+08:00",
+  "beforePhotoId": "{{beforePhotoId}}",
+  "afterPhotoId": null,
+  "remark": "Example variation order",
+  "laborDays": 2
+}
+
+### Update (version must match, otherwise 409)
+PUT {{baseUrl}}/api/variation-orders/{{orderId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "version": "REPLACE_WITH_CURRENT_VERSION",
+  "siteCategoryDictId": "{{siteCategoryId}}",
+  "eventAt": "2026-01-01T10:00:00+08:00",
+  "beforeAt": null,
+  "afterAt": null,
+  "beforePhotoId": "{{beforePhotoId}}",
+  "afterPhotoId": null,
+  "remark": "Updated variation order",
+  "laborDays": 3
+}
+
+### Delete (hard delete; unused photos are cleaned up)
+DELETE {{baseUrl}}/api/variation-orders/{{orderId}}
+Authorization: Bearer {{token}}

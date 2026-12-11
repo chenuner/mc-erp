@@ -25,10 +25,12 @@ const menus: MenuItem[] = [
   { path: '/', name: 'dashboard', title: '工作台', icon: 'layout-dashboard' },
   { path: '/attendance', name: 'attendance', title: '考勤薪酬', icon: 'calendar-clock' },
   { path: '/accounting', name: 'accounting', title: '會計收據', icon: 'receipt' },
+  { path: '/variation-orders', name: 'variation-orders', title: '變更單據', icon: 'image' },
   { path: '/storage', name: 'storage', title: '地盤文件', icon: 'hard-drive' },
 ]
 const isAdmin = computed(() => auth.roles.includes('Admin'))
-const visibleMenus = computed(() => menus.filter(menu => menu.name !== 'accounting' || isAdmin.value))
+const visibleMenus = computed(() => menus.filter(menu =>
+  (menu.name !== 'accounting' && menu.name !== 'variation-orders') || isAdmin.value))
 
 const systemMenus: MenuItem[] = [
   { path: '/system/categories', name: 'system-categories', title: '系統字典', icon: 'bookmark' },

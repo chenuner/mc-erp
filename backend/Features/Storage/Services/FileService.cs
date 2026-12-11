@@ -27,10 +27,14 @@ public sealed class FileService(ErpDbContext db, IFileStorage storage, ICurrentU
     /// 新增一類文件就在這裡加一個分組代碼。
     /// </summary>
     public static readonly string[] FileTypeGroups =
-        ["Accounting", "AccountingDocumentType", "AccountingSiteCategory", "AttendanceCard"];
+        ["Accounting", "AccountingDocumentType", "AccountingSiteCategory", "AttendanceCard", "AccountingVariationOrder"];
 
     /// <summary>按分組篩選的寫法：type=group:Accounting 代表整個分組（分組本身不是字典項，沒有 id）。</summary>
     public const string GroupPrefix = "group:";
+
+    /// <summary>這些分組的文件只給 Admin 看和傳。EF 查詢內不可呼叫，直接寫兩組條件。</summary>
+    private static bool IsAdminOnlyGroup(string? group) =>
+        group is "Accounting" or "AccountingVariationOrder";
 
     public async Task<FileItem> 上传Async(Guid type, string originalName, string contentType, long sizeBytes, Stream content, CancellationToken ct = default,
         bool allowDisabledType = false)
@@ -42,7 +46,7 @@ public sealed class FileService(ErpDbContext db, IFileStorage storage, ICurrentU
             ? await dictService.GetByIdAsync(type, ct) ?? throw new InvalidOperationException("請選擇有效且啟用的文件類別")
             : await dictService.EnsureEnabledAsync(type, null, "請選擇有效且啟用的文件類別", ct);
         if (!FileTypeGroups.Contains(dict.GroupName)) throw new InvalidOperationException("這個分組不能當文件類別");
-        if (dict.GroupName == "Accounting" && !user.IsInRole("Admin")) throw new UnauthorizedAccessException();
+        if (IsAdminOnlyGroup(dict.GroupName) && !user.IsInRole("Admin")) throw new UnauthorizedAccessException();
 
         var saved = await storage.SaveAsync(content, originalName, ct);
         // 按 MD5 去重：同內容在磁盤上只留一份，剛寫的這份若重複就丟掉，改用既有的 StoredName。
@@ -110,8 +114,8 @@ public sealed class FileService(ErpDbContext db, IFileStorage storage, ICurrentU
         foreach (var summary in await groupService.ListAsync(ct))
         {
             if (!FileTypeGroups.Contains(summary.Group.Code)) continue;
-            // 非 Admin 看不到會計支出分類的圖片，篩選裡也不該出現這個分組
-            if (summary.Group.Code == "Accounting" && !user.IsInRole("Admin")) continue;
+            // 非 Admin 看不到會計／變更單據的圖片，篩選裡也不該出現這些分組
+            if (IsAdminOnlyGroup(summary.Group.Code) && !user.IsInRole("Admin")) continue;
             groups.Add(summary.Group);
             dicts.AddRange(await dictService.ListByGroupAsync(summary.Group.Code, ct));
         }
@@ -123,7 +127,8 @@ public sealed class FileService(ErpDbContext db, IFileStorage storage, ICurrentU
         var query = db.FileItems
             .AsNoTracking()
             .Where(f => !f.IsDeleted && (types == null || (f.Type != null && types.Contains(f.Type.Value))))
-            .Where(f => user.IsInRole("Admin") || f.TypeDict == null || f.TypeDict.GroupName != "Accounting");
+            .Where(f => user.IsInRole("Admin") || f.TypeDict == null
+                || (f.TypeDict.GroupName != "Accounting" && f.TypeDict.GroupName != "AccountingVariationOrder"));
         var total = await query.CountAsync(ct);
         // 批量上傳的時間戳常常相同，加 Id 當次序，分頁才不會重複或漏行
         var items = await query
@@ -134,11 +139,18 @@ public sealed class FileService(ErpDbContext db, IFileStorage storage, ICurrentU
         return (items, total);
     }
 
+    public async Task<FileItem?> FindAsync(Guid id, CancellationToken ct = default)
+    {
+        ct = context.HttpContext?.RequestAborted ?? ct;
+        return await db.FileItems.AsNoTracking().Include(file => file.TypeDict)
+            .FirstOrDefaultAsync(file => file.Id == id && !file.IsDeleted, ct);
+    }
+
     public async Task<(Stream Content, FileItem File)?> 下载Async(Guid id, CancellationToken ct = default)
     {
         ct = context.HttpContext?.RequestAborted ?? ct;
         var file = await db.FileItems.AsNoTracking().Include(f => f.TypeDict).FirstOrDefaultAsync(f => f.Id == id && !f.IsDeleted, ct);
-        if (file?.TypeDict?.GroupName == "Accounting" && !user.IsInRole("Admin")) throw new UnauthorizedAccessException();
+        if (IsAdminOnlyGroup(file?.TypeDict?.GroupName) && !user.IsInRole("Admin")) throw new UnauthorizedAccessException();
         return file is null ? null : (storage.OpenRead(file.StoredName), file);
     }
 
@@ -156,7 +168,8 @@ public sealed class FileService(ErpDbContext db, IFileStorage storage, ICurrentU
             .Where(f => f.Md5 == normalizedMd5 && !f.IsDeleted);
         if (!user.IsInRole("Admin"))
         {
-            query = query.Where(f => f.TypeDict == null || f.TypeDict.GroupName != "Accounting");
+            query = query.Where(f => f.TypeDict == null
+                || (f.TypeDict.GroupName != "Accounting" && f.TypeDict.GroupName != "AccountingVariationOrder"));
         }
 
         var file = await query.OrderBy(f => f.CreatedAt).ThenBy(f => f.Id).FirstOrDefaultAsync(ct);
@@ -185,7 +198,7 @@ public sealed class FileService(ErpDbContext db, IFileStorage storage, ICurrentU
         var file = await db.FileItems.Include(f => f.TypeDict)
                        .FirstOrDefaultAsync(f => f.Id == id && !f.IsDeleted, ct)
                    ?? throw new InvalidOperationException("文件不存在");
-        if (file.TypeDict?.GroupName == "Accounting" && !user.IsInRole("Admin")) throw new UnauthorizedAccessException();
+        if (IsAdminOnlyGroup(file.TypeDict?.GroupName) && !user.IsInRole("Admin")) throw new UnauthorizedAccessException();
         if (!file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("只有圖片可以壓縮");
         // 識別進行中不接受換圖：OCR 可能讀到換到一半或換完的低清圖，等它結束再說
         if (await accounting.OcrStatusAsync(id) == "Processing") throw new InvalidOperationException("這張圖正在識別，請稍後再壓縮");
@@ -274,7 +287,7 @@ public sealed class FileService(ErpDbContext db, IFileStorage storage, ICurrentU
         ct = context.HttpContext?.RequestAborted ?? ct;
         var file = await db.FileItems.Include(f => f.TypeDict).FirstOrDefaultAsync(f => f.Id == id && !f.IsDeleted, ct);
         if (file is null) return false;
-        if (file.TypeDict?.GroupName == "Accounting" && !user.IsInRole("Admin")) throw new UnauthorizedAccessException();
+        if (IsAdminOnlyGroup(file.TypeDict?.GroupName) && !user.IsInRole("Admin")) throw new UnauthorizedAccessException();
         if (await accounting.IsReferencedAsync(id)) throw new InvalidOperationException("圖片已關聯會計票據，不能刪除");
 
         file.IsDeleted = true;

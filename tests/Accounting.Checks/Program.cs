@@ -6,6 +6,7 @@ using MC.Erp.Features.Accounting.Endpoints;
 using MC.Erp.Features.Accounting.Entities;
 using MC.Erp.Features.Accounting.Repositories;
 using MC.Erp.Features.Accounting.Services;
+using MC.Erp.Features.Storage.Services;
 using MC.Erp.Features.System.Entities;
 using MC.Erp.Features.System.Services;
 
@@ -158,5 +159,7 @@ Check(subtree.SequenceEqual([subtreeRoot.Id, subtreeChild.Id, subtreeGrand.Id]),
 subtreeRoot.ParentId = subtreeChild.Id; // 髒資料成環
 Check(SysDictService.SubtreeIds(subtreeRoot.Id, [subtreeRoot, subtreeChild, subtreeGrand]).Count == 3,
     "Cyclic parent links cannot loop the subtree walk");
+Check(FileService.FileTypeGroups.Contains("AccountingVariationOrder"),
+    "variation photo type is a storage category");
 Console.WriteLine($"PASS: {checks} accounting checks (no Azure calls)");
 if (args.Contains("--integration")) await IntegrationChecks.RunAsync();

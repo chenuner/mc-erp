@@ -5,7 +5,7 @@
 > 原則：**簡單分層，夠用就好。**
 >
 > 本文件只放「跨模組的結構約定」。**單一模組的業務規則在各模組文件**，改哪一塊就只讀那一份：
-> [考勤](domain/attendance.md)、[會計](domain/accounting.md)、[文件](domain/storage.md)、[系統字典](domain/system-dict.md)、[假期日曆](domain/holiday-calendar.md)。
+> [考勤](domain/attendance.md)、[會計](domain/accounting.md)、[變更單據](domain/variation-order.md)、[文件](domain/storage.md)、[系統字典](domain/system-dict.md)、[假期日曆](domain/holiday-calendar.md)。
 >
 > 哪些已實現、哪些未接線見 [status.md](./status.md)。
 
@@ -58,6 +58,7 @@
 | **Identity** | 用戶、角色、權限、JWT 認證、密碼哈希 | User / Role / Permission / UserRole | 見下方「認證 & 授權體系」 |
 | **Attendance** | 打卡數據、工數統計、薪酬計算（MPF/OT）、考勤卡掃描 | AttendanceRecord / MonthlyWorkSummary / Worker | [domain/attendance.md](domain/attendance.md) |
 | **Accounting** | 收據拍照上傳、OCR 識別、支出按地盤分類、年度提取 | Receipt（分類走 System 的 SysDict） | [domain/accounting.md](domain/accounting.md) |
+| **VariationOrder** | 工地變更前/後照片、備註、事件時間、工數；按地盤 + 日期匯出 A4 PDF | VariationOrder（地盤／照片走 System 的 SysDict 與 Storage 的 FileItem） | [domain/variation-order.md](domain/variation-order.md) |
 | **Storage** | 雲盤文件管理、地盤照片存儲、按地盤/時間/事件分類 | FileItem（FilePermission 規劃中） | [domain/storage.md](domain/storage.md) |
 | **System** | 系統字典：分組 + 字典項（支出分類、票據類型、文件類別等可配置項） | SysDictGroup / SysDict | [domain/system-dict.md](domain/system-dict.md) |
 
@@ -101,6 +102,11 @@ backend/
 │   │   ├── Services/           # ReceiptService / AccountingFileProtectionService
 │   │   ├── Entities/           # Receipt
 │   │   └── Repositories/       # ReceiptRepository
+│   ├── VariationOrder/
+│   │   ├── Endpoints/          # 變更單據 CRUD / 匯出
+│   │   ├── Services/           # VariationOrderService
+│   │   ├── Entities/           # VariationOrder
+│   │   └── Repositories/       # VariationOrderRepository
 │   ├── Storage/
 │   │   ├── Endpoints/          # 文件上傳下載
 │   │   ├── Services/           # IFileStorage / LocalFileStorage / FileService
@@ -116,11 +122,11 @@ backend/
 frontend/
 ├── src/
 │   ├── api/                    # API 調用（Axios 封裝）
-│   ├── components/             # 通用組件（DictTreeSelect / ImageCropDialog…）
+│   ├── components/             # 通用組件（DictTreeSelect / ImageCropDialog / PhotoThumb…）
 │   ├── views/                  # 頁面
 │   ├── stores/                 # Pinia stores
 │   ├── router/                 # 路由
-│   ├── utils/                  # 工具函數（dicts.ts / cropImage.ts / imageCompress.ts / receiptDetect.ts）
+│   ├── utils/                  # 工具函數（dicts.ts / cropImage.ts / imageCompress.ts / receiptDetect.ts / variationOrderPrint.ts）
 │   ├── composables/            # 組合式函數
 │   ├── assets/                 # 靜態資源
 │   ├── App.vue
@@ -143,6 +149,8 @@ frontend/
 - 審計字段：`created_at` / `updated_at`
 - 軟刪除：`is_deleted` + `deleted_at`（僅需要軟刪除的實體）；軟刪除實體上的唯一索引必須帶過濾器 `.HasFilter("\"IsDeleted\" = false")`（現有 `identity_users.username`、`identity_roles.name`），否則「刪掉再建同名」會撞索引直接 500。新增唯一欄位時照此辦理。
 - **不建外鍵（死規定）**：資料庫一律不建 `FOREIGN KEY` 約束。EF 的導航屬性、`Include()` 聯表 SQL 由模型生成，不依賴資料庫約束；清表、刪資料不受約束順序限制。新增關聯時只加欄位 + `HasOne/HasMany`，若 migration 仍產生 FK，就在同一支 migration 用 `ALTER TABLE ... DROP CONSTRAINT IF EXISTS` 補掉；資料完整性由程式保證（寫入前先查存在）。
+- `accounting_variation_orders`：`site_category_dict_id` 必填，`event_at` / `before_at` / `after_at` 可空；索引 `(site_category_dict_id, event_at)`、`before_photo_id`、`after_photo_id`；硬刪除；無 FK。
+- 變更單據字典：分組 `AccountingVariationOrder`（變更單據照片）+ 項目 `photo`；檔案類別只允許 Admin，與 `Accounting` 同級。
 
 ---
 
@@ -195,6 +203,7 @@ User ─┬─ UserRole ── Role ── RolePermission ── Permission
 |--------|--------|
 | 打卡、工數、薪酬公式、考勤卡掃描 | [domain/attendance.md](domain/attendance.md) |
 | 收據、OCR、裁剪上傳、ZIP 提取 | [domain/accounting.md](domain/accounting.md) |
+| 變更單據、Before/After 照片、A4 匯出 | [domain/variation-order.md](domain/variation-order.md) |
 | 文件上傳、MD5 去重、下載 | [domain/storage.md](domain/storage.md) |
 | 字典分組、層級、樹形下拉、分類篩選、停用 | [domain/system-dict.md](domain/system-dict.md) |
 | 假期日曆、法定假日、1823 同步、冬節 | [domain/holiday-calendar.md](domain/holiday-calendar.md) |
