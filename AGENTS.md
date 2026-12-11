@@ -2,7 +2,7 @@
 
 MC ERP — 香港建築管理公司 ERP 系統。簡單系統，不過度工程化。
 
-模組：Identity（用戶/角色/認證）、Attendance（考勤/薪酬）、Accounting（會計/收據）、Storage（文件/照片）、System（系統字典）。
+模組：Identity（用戶/角色/認證）、Attendance（考勤/薪酬）、Accounting（會計/收據）、VariationOrder（變更單據）、Storage（文件/照片）、System（系統字典）。
 
 ---
 
@@ -51,6 +51,7 @@ MC ERP — 香港建築管理公司 ERP 系統。簡單系統，不過度工程�
 | 改打卡、工數、薪酬公式、考勤卡掃描 | [specs/domain/attendance.md](specs/domain/attendance.md) |
 | 改假期日曆、法定假日、1823 同步 | [specs/domain/holiday-calendar.md](specs/domain/holiday-calendar.md) |
 | 改收據欄位、OCR、裁剪上傳、ZIP 提取 | [specs/domain/accounting.md](specs/domain/accounting.md) |
+| 改變更單據、Before/After 照片、A4 匯出列印 | [specs/domain/variation-order.md](specs/domain/variation-order.md) |
 | 改文件上傳 / MD5 去重 / 下載 | [specs/domain/storage.md](specs/domain/storage.md) |
 | 改字典分組 / 層級 / 樹形下拉 / 分類篩選 | [specs/domain/system-dict.md](specs/domain/system-dict.md) |
 | 寫前端頁面、調樣式 | [specs/design-system.md](specs/design-system.md) |

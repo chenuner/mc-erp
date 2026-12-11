@@ -119,6 +119,21 @@
 
 ---
 
+## A4 列印頁
+
+用於「變更單據」等可另存 PDF 的報表頁；不經 `MainLayout`，由獨立 top-level 路由承載。
+
+- 頁面：`.a4-page` 固定 `210mm × 297mm`（`min-height`），`padding: 12mm 14mm 14mm`，`page-break-after: always`；最後一頁取消。
+- 紙張：`@page { size: A4; margin: 0 }`；列印時隱藏 `.no-print` 工具列，背景白色。
+- 表格：`table-layout: fixed`；`# | Before | After | Remark` 欄寬約 `10 / 56 / 56 / 56mm`；行高 64mm；圖片 `max-height: 62mm; object-fit: contain`，空圖留白。
+- 分頁：每頁 2 行；最後一頁剛好滿行時追加 0 行簽名頁；續頁不重複表頭。
+- 信頭：每頁 logo + 公司中英文名；第 1 頁 To/Attn/Ref/Date 雙線表 + Project 細線。
+- 頁腳：只有數字頁碼；簽名區留空白，不自動蓋章。
+- 工具列：`列印／另存 PDF`（`window.print()`）、返回；提示選 A4、關閉瀏覽器頁眉頁腳；**不自動列印**。
+- 顏色：列印頁用黑 / 白 / 灰，不依賴主題色；`print-color-adjust: exact` 保留必要的底色。
+
+---
+
 ## 無障礙
 
 - 文本對比度 ≥ 4.5:1（深色側邊欄文本用 `#C9D4E4`，不用更暗）

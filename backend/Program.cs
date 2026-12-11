@@ -20,6 +20,9 @@ using MC.Erp.Features.Storage.Services;
 using MC.Erp.Features.System.Endpoints;
 using MC.Erp.Features.System.Repositories;
 using MC.Erp.Features.System.Services;
+using MC.Erp.Features.VariationOrder.Endpoints;
+using MC.Erp.Features.VariationOrder.Repositories;
+using MC.Erp.Features.VariationOrder.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -128,6 +131,8 @@ builder.Services.AddSingleton<IAttendanceCardOcrService, AzureAttendanceCardOcrS
 builder.Services.AddScoped<ReceiptRepository>();
 builder.Services.AddScoped<ReceiptService>();
 builder.Services.AddScoped<AccountingFileProtectionService>();
+builder.Services.AddScoped<VariationOrderRepository>();
+builder.Services.AddScoped<VariationOrderService>();
 
 // Identity 模塊
 builder.Services.AddScoped<IUserRepository, UserRepository>();
@@ -211,6 +216,7 @@ app.MapAttendanceEndpoints();
 app.MapSystemEndpoints();
 app.MapStorageEndpoints();
 app.MapAccountingEndpoints();
+app.MapVariationOrderEndpoints();
 
 // 初始化種子數據
 await app.Services.InitializeSeedDataAsync();

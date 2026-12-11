@@ -23,7 +23,8 @@ public static class SeedData
             ("AccountingDocumentType", "票據類型", 1),
             ("AccountingSiteCategory", "地盤分類", 2),
             ("AttendanceCard", "考勤卡圖片", 3),
-            ("AttendancePosition", "職位分類", 4)
+            ("AttendancePosition", "職位分類", 4),
+            ("AccountingVariationOrder", "變更單據照片", 5)
         };
         var existingGroups = await db.SysDictGroups.ToListAsync();
         foreach (var (code, name, sort) in systemGroups)
@@ -75,6 +76,15 @@ public static class SeedData
         // 職位分類只預置「樓面員工」，其餘由用戶在系統字典維護；不主動回填或改動現有員工
         if (!await db.SysDicts.IgnoreQueryFilters().AnyAsync(dict => dict.GroupName == "AttendancePosition" && dict.Value == "floor"))
             db.SysDicts.Add(new SysDict { GroupName = "AttendancePosition", Value = "floor", Label = "樓面員工", Sort = 1, Enabled = true });
+        await db.SaveChangesAsync();
+
+        if (!await db.SysDicts.IgnoreQueryFilters()
+                .AnyAsync(dict => dict.GroupName == "AccountingVariationOrder" && dict.Value == "photo"))
+            db.SysDicts.Add(new SysDict
+            {
+                GroupName = "AccountingVariationOrder", Value = "photo",
+                Label = "變更單據照片", Sort = 1, Enabled = true
+            });
         await db.SaveChangesAsync();
 
         if (await db.Users.AnyAsync())

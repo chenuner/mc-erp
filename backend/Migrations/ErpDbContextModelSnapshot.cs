@@ -795,6 +795,64 @@ namespace MC.Erp.Migrations
                     b.ToTable("sys_dict_group", (string)null);
                 });
 
+            modelBuilder.Entity("MC.Erp.Features.VariationOrder.Entities.VariationOrder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("AfterAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("AfterPhotoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("BeforeAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("BeforePhotoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("EventAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("LaborDays")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Remark")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid>("SiteCategoryDictId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AfterPhotoId");
+
+                    b.HasIndex("BeforePhotoId");
+
+                    b.HasIndex("SiteCategoryDictId", "EventAt");
+
+                    b.ToTable("accounting_variation_orders", (string)null);
+                });
+
             modelBuilder.Entity("MC.Erp.Features.Accounting.Entities.Receipt", b =>
                 {
                     b.HasOne("MC.Erp.Features.System.Entities.SysDict", "DocumentTypeDict")
@@ -952,6 +1010,31 @@ namespace MC.Erp.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Parent");
+                });
+
+            modelBuilder.Entity("MC.Erp.Features.VariationOrder.Entities.VariationOrder", b =>
+                {
+                    b.HasOne("MC.Erp.Features.Storage.Entities.FileItem", "AfterPhoto")
+                        .WithMany()
+                        .HasForeignKey("AfterPhotoId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MC.Erp.Features.Storage.Entities.FileItem", "BeforePhoto")
+                        .WithMany()
+                        .HasForeignKey("BeforePhotoId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MC.Erp.Features.System.Entities.SysDict", "SiteCategoryDict")
+                        .WithMany()
+                        .HasForeignKey("SiteCategoryDictId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AfterPhoto");
+
+                    b.Navigation("BeforePhoto");
+
+                    b.Navigation("SiteCategoryDict");
                 });
 
             modelBuilder.Entity("MC.Erp.Features.Attendance.Entities.AttendanceCardScan", b =>

@@ -313,6 +313,197 @@ internal static class IntegrationChecks
             using (var again = await client.DeleteAsync($"accounting/receipts/{doomed.Id}"))
                 Check(again.StatusCode == HttpStatusCode.NotFound, "deleting missing receipt rejected");
 
+            await using (var schema = new NpgsqlConnection(isolatedConnection))
+            {
+                await schema.OpenAsync();
+                await using var table = new NpgsqlCommand(
+                    "SELECT count(*) FROM information_schema.tables WHERE table_name = 'accounting_variation_orders'", schema);
+                Check(Convert.ToInt64(await table.ExecuteScalarAsync()) == 1, "variation order table exists");
+                await using var foreignKeys = new NpgsqlCommand(
+                    "SELECT count(*) FROM pg_constraint WHERE conrelid = 'accounting_variation_orders'::regclass AND contype = 'f'", schema);
+                Check(Convert.ToInt64(await foreignKeys.ExecuteScalarAsync()) == 0, "variation order table has no foreign keys");
+            }
+            var variationDictionary = await Get("system/dicts/group/AccountingVariationOrder");
+            Check(variationDictionary.EnumerateArray().Any(dict =>
+                dict.GetProperty("value").GetString() == "photo"), "variation photo dictionary seeded");
+
+            // 變更單據：CRUD、篩選、子樹、匯出、照片校驗與清理（全部只給 Admin）
+            var photoTypeId = variationDictionary.EnumerateArray()
+                .Single(dict => dict.GetProperty("value").GetString() == "photo").GetProperty("id").GetGuid();
+            async Task<Guid> UploadVariationPhoto(Guid type, byte[] bytes)
+            {
+                using var form = new MultipartFormDataContent();
+                var image = new ByteArrayContent(bytes);
+                image.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+                form.Add(image, "file", "vo.png");
+                using var response = await client.PostAsync($"storage/files?type={type}", form);
+                if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Upload variation photo: {response.StatusCode}");
+                return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            }
+            var beforePhoto = await UploadVariationPhoto(photoTypeId, png);
+            var afterPhoto = await UploadVariationPhoto(photoTypeId, png.Concat(new byte[] { 9 }).ToArray());
+            JsonElement createdOrder;
+            using (var createOrder = await client.PostAsJsonAsync("variation-orders", new
+            {
+                siteCategoryDictId = categoryA,
+                eventAt = "2026-01-01T10:00:00+08:00",
+                beforeAt = "2026-01-01T09:00:00+08:00",
+                afterAt = "2026-01-01T11:00:00+08:00",
+                beforePhotoId = beforePhoto,
+                afterPhotoId = afterPhoto,
+                remark = "  test  ",
+                laborDays = 3
+            }))
+            {
+                Check(createOrder.StatusCode == HttpStatusCode.Created, "variation order created");
+                Check(createOrder.Headers.Location != null, "variation create returns Location header");
+                createdOrder = await createOrder.Content.ReadFromJsonAsync<JsonElement>();
+            }
+            var orderId = createdOrder.GetProperty("id").GetGuid();
+            var orderVersion = createdOrder.GetProperty("version").GetGuid();
+            Check(createdOrder.GetProperty("siteName").GetString() == "Export A"
+                  && createdOrder.GetProperty("sitePath").GetString() == "Export A"
+                  && createdOrder.GetProperty("remark").GetString() == "test"
+                  && createdOrder.GetProperty("laborDays").GetInt32() == 3,
+                "variation detail carries site name/path and trimmed remark");
+            var orderList = await Get($"variation-orders?siteCategoryId={categoryA}");
+            Check(orderList.GetProperty("total").GetInt32() == 1, "variation order listed by site");
+            Check((await Get($"variation-orders/{orderId}")).GetProperty("beforeAt").ValueKind != JsonValueKind.Null,
+                "variation detail keeps reserved before/after time");
+            using (var stale = await client.PutAsJsonAsync($"variation-orders/{orderId}", new
+            {
+                version = Guid.NewGuid(), siteCategoryDictId = categoryA,
+                eventAt = "2026-01-01T10:00:00+08:00", beforePhotoId = beforePhoto,
+                afterPhotoId = afterPhoto, remark = "stale", laborDays = 3
+            }))
+                Check(stale.StatusCode == HttpStatusCode.Conflict, "stale variation order edit rejected");
+
+            // 可空時間：無日期範圍含 EventAt=null，有任一側範圍排除 null
+            var undatedOrder = await Post("variation-orders", new
+            {
+                siteCategoryDictId = categoryA, eventAt = (string?)null,
+                beforePhotoId = (Guid?)null, afterPhotoId = (Guid?)null, remark = "undated", laborDays = (int?)null
+            });
+            Check(undatedOrder.GetProperty("eventAt").ValueKind == JsonValueKind.Null, "variation event time is optional");
+            Check((await Get($"variation-orders?siteCategoryId={categoryA}")).GetProperty("total").GetInt32() == 2,
+                "list without date range includes undated order");
+            var rangedOrders = await Get(
+                $"variation-orders?siteCategoryId={categoryA}&startAt=2025-12-31T16:00:00Z&endAt=2026-12-31T16:00:00Z");
+            Check(rangedOrders.GetProperty("total").GetInt32() == 1, "date range excludes orders without event time");
+            using (var inverted = await client.GetAsync(
+                $"variation-orders?siteCategoryId={categoryA}&startAt=2026-12-31T00:00:00Z&endAt=2026-01-01T00:00:00Z"))
+            {
+                Check(inverted.StatusCode == HttpStatusCode.OK, "inverted variation date range is accepted");
+                Check((await inverted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("total").GetInt32() == 0,
+                    "inverted variation date range is empty");
+            }
+            var allSitesList = await Get("variation-orders");
+            Check(allSitesList.GetProperty("total").GetInt32() == 2,
+                "variation list without site includes all sites");
+            Check(allSitesList.GetProperty("items").EnumerateArray().Any(item =>
+                    item.GetProperty("id").GetGuid() == orderId
+                    && item.GetProperty("siteName").GetString() == "Export A"
+                    && item.GetProperty("sitePath").GetString() == "Export A"),
+                "variation list without site populates site name and path");
+
+            // 子樹：選上級地盤要連下級的變更單據一起列出，匯出也一樣
+            var voParent = await Post("system/dicts", new { groupName = "AccountingSiteCategory", label = "VO Parent" });
+            var voParentId = voParent.GetProperty("id").GetGuid();
+            var voChild = await Post("system/dicts", new { groupName = "AccountingSiteCategory", label = "VO Child", parentId = voParentId });
+            var voChildId = voChild.GetProperty("id").GetGuid();
+            var childOrder = await Post("variation-orders", new
+            {
+                siteCategoryDictId = voChildId, eventAt = "2026-02-02T10:00:00+08:00",
+                beforePhotoId = (Guid?)null, afterPhotoId = (Guid?)null, remark = "child", laborDays = 1
+            });
+            Check(childOrder.GetProperty("siteCategoryDictId").GetGuid() == voChildId,
+                "variation order keeps child site category");
+            var subtreeList = await Get($"variation-orders?siteCategoryId={voParentId}");
+            Check(subtreeList.GetProperty("total").GetInt32() == 1
+                  && subtreeList.GetProperty("items")[0].GetProperty("siteName").GetString() == "VO Child"
+                  && subtreeList.GetProperty("items")[0].GetProperty("sitePath").GetString() == "VO Parent / VO Child",
+                "variation site filter includes descendants and site path");
+            var nonEmptyExport = await Get($"variation-orders/for-export?siteCategoryId={voParentId}");
+            Check(nonEmptyExport.GetProperty("siteName").GetString() == "VO Parent"
+                  && nonEmptyExport.GetProperty("sitePath").GetString() == "VO Parent"
+                  && nonEmptyExport.GetProperty("items").GetArrayLength() == 1
+                  && nonEmptyExport.GetProperty("items")[0].GetProperty("sitePath").GetString() == "VO Parent / VO Child",
+                "variation export uses the selected site and includes descendants");
+            using (var emptyExport = await client.GetAsync(
+                $"variation-orders/for-export?siteCategoryId={categoryA}&startAt=2025-01-01T00:00:00Z&endAt=2025-12-31T00:00:00Z"))
+            {
+                Check(emptyExport.StatusCode == HttpStatusCode.OK, "empty variation export is 200");
+                Check((await emptyExport.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").GetArrayLength() == 0,
+                    "empty variation export has no items");
+            }
+
+            // 校驗：備註 2000 字、地盤必填且屬地盤分組、照片分類／大小／重複引用
+            using (var longRemark = await client.PostAsJsonAsync("variation-orders", new
+                { siteCategoryDictId = categoryA, remark = new string('字', 2001) }))
+                Check(longRemark.StatusCode == HttpStatusCode.BadRequest, "variation remark limited to 2000 characters");
+            using (var noSite = await client.PostAsJsonAsync("variation-orders", new { siteCategoryDictId = Guid.Empty }))
+                Check(noSite.StatusCode == HttpStatusCode.BadRequest, "variation order requires a site");
+            using (var invalidSite = await client.PostAsJsonAsync("variation-orders", new { siteCategoryDictId = materialId }))
+                Check(invalidSite.StatusCode == HttpStatusCode.BadRequest, "variation site must come from the site category group");
+            using (var wrongCategoryPhoto = await client.PostAsJsonAsync("variation-orders", new
+                { siteCategoryDictId = categoryA, beforePhotoId = first.FileItemId!.Value }))
+                Check(wrongCategoryPhoto.StatusCode == HttpStatusCode.BadRequest, "variation photo must use its own category");
+            using (var reusedPhoto = await client.PostAsJsonAsync("variation-orders", new
+                { siteCategoryDictId = categoryA, beforePhotoId = afterPhoto }))
+                Check(reusedPhoto.StatusCode == HttpStatusCode.BadRequest, "variation photo cannot be shared by two orders");
+            var oversizedPhoto = await UploadVariationPhoto(photoTypeId, new byte[4 * 1024 * 1024 + 1]);
+            using (var oversizedOrder = await client.PostAsJsonAsync("variation-orders", new
+                { siteCategoryDictId = categoryA, beforePhotoId = oversizedPhoto }))
+                Check(oversizedOrder.StatusCode == HttpStatusCode.BadRequest, "variation photo over 4 MB rejected");
+
+            // 換照片後舊檔軟刪除；刪單據後記錄與照片都不再可下載
+            var replacementPhoto = await UploadVariationPhoto(photoTypeId, png.Concat(new byte[] { 7 }).ToArray());
+            using (var updateOrder = await client.PutAsJsonAsync($"variation-orders/{orderId}", new
+            {
+                version = orderVersion, siteCategoryDictId = categoryA,
+                eventAt = "2026-01-01T10:00:00+08:00", beforePhotoId = replacementPhoto,
+                afterPhotoId = afterPhoto, remark = "updated", laborDays = 4
+            }))
+            {
+                Check(updateOrder.StatusCode == HttpStatusCode.OK, "variation order updated");
+                var updated = await updateOrder.Content.ReadFromJsonAsync<JsonElement>();
+                Check(updated.GetProperty("version").GetGuid() != orderVersion
+                      && updated.GetProperty("beforePhotoId").GetGuid() == replacementPhoto
+                      && updated.GetProperty("remark").GetString() == "updated",
+                    "variation update rotates version and replaces photo");
+            }
+            using (var oldPhoto = await client.GetAsync($"storage/files/{beforePhoto}/download"))
+                Check(oldPhoto.StatusCode == HttpStatusCode.NotFound, "replaced variation photo is cleaned up");
+            using (var newPhoto = await client.GetAsync($"storage/files/{replacementPhoto}/download"))
+                Check(newPhoto.StatusCode == HttpStatusCode.OK, "replacement variation photo is downloadable");
+            using (var deleteOrder = await client.DeleteAsync($"variation-orders/{orderId}"))
+                Check(deleteOrder.StatusCode == HttpStatusCode.NoContent, "variation order deleted");
+            using (var goneOrder = await client.GetAsync($"variation-orders/{orderId}"))
+                Check(goneOrder.StatusCode == HttpStatusCode.NotFound, "deleted variation order hidden");
+            using (var deletedPhoto = await client.GetAsync($"storage/files/{replacementPhoto}/download"))
+                Check(deletedPhoto.StatusCode == HttpStatusCode.NotFound, "deleted variation order photo cleaned up");
+            using (var deletedAfterPhoto = await client.GetAsync($"storage/files/{afterPhoto}/download"))
+                Check(deletedAfterPhoto.StatusCode == HttpStatusCode.NotFound, "deleted variation order after photo cleaned up");
+            using (var missingOrder = await client.GetAsync($"variation-orders/{Guid.NewGuid()}"))
+                Check(missingOrder.StatusCode == HttpStatusCode.NotFound, "missing variation order returns 404");
+            using (var missingPut = await client.PutAsJsonAsync($"variation-orders/{Guid.NewGuid()}", new
+                   {
+                       version = Guid.NewGuid(), siteCategoryDictId = categoryA
+                   }))
+                Check(missingPut.StatusCode == HttpStatusCode.NotFound, "updating missing variation order returns 404");
+            using (var missingDelete = await client.DeleteAsync($"variation-orders/{Guid.NewGuid()}"))
+                Check(missingDelete.StatusCode == HttpStatusCode.NotFound, "deleting missing variation order returns 404");
+
+            // 留一張 VO 照片給 Worker 權限檢查：Admin 可下載、Worker 不可見
+            var workerPhoto = await UploadVariationPhoto(photoTypeId, png.Concat(new byte[] { 5 }).ToArray());
+            var workerOrder = await Post("variation-orders", new
+            {
+                siteCategoryDictId = categoryA, eventAt = "2026-03-03T10:00:00+08:00",
+                beforePhotoId = workerPhoto, afterPhotoId = (Guid?)null, remark = "worker", laborDays = (int?)null
+            });
+            Check(workerOrder.GetProperty("beforePhotoId").GetGuid() == workerPhoto,
+                "variation order keeps its before photo");
+
             // 真的登錄一個 Worker：合成的 token 沒有資料庫 SecurityStamp，會被驗證器拒成 401
             const string workerPassword = "Worker@12345";
             var worker = await Post("identity/users", new { username = "check-worker", password = workerPassword });
@@ -328,6 +519,22 @@ internal static class IntegrationChecks
             }
             using (var denied = await client.GetAsync("accounting/receipts")) Check(denied.StatusCode == HttpStatusCode.Forbidden, $"worker Accounting rejected ({denied.StatusCode})");
             using (var denied = await client.GetAsync($"storage/files/{first.FileItemId!.Value}/download")) Check(denied.StatusCode == HttpStatusCode.Forbidden, "worker Storage bypass rejected");
+            using (var deniedVariation = await client.GetAsync("variation-orders"))
+                Check(deniedVariation.StatusCode == HttpStatusCode.Forbidden, "worker variation orders rejected");
+            using (var deniedVariationForm = new MultipartFormDataContent())
+            {
+                var image = new ByteArrayContent(png);
+                image.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+                deniedVariationForm.Add(image, "file", "vo.png");
+                using var deniedVariationUpload = await client.PostAsync($"storage/files?type={photoTypeId}", deniedVariationForm);
+                Check(deniedVariationUpload.StatusCode == HttpStatusCode.Forbidden, "worker variation photo upload rejected");
+            }
+            using (var deniedVariationPhoto = await client.GetAsync($"storage/files/{workerPhoto}/download"))
+                Check(deniedVariationPhoto.StatusCode == HttpStatusCode.Forbidden, "worker variation photo download rejected");
+            var hiddenVariationPhotos = await Get($"storage/files?type={photoTypeId}");
+            Check(hiddenVariationPhotos.GetProperty("total").GetInt32() == 0
+                  && hiddenVariationPhotos.GetProperty("items").GetArrayLength() == 0,
+                "worker list hides variation photos");
             filtered = await Get("storage/files");
             Check(filtered.GetProperty("items").GetArrayLength() == 0 && filtered.GetProperty("total").GetInt32() == 0,
                 "worker list hides Accounting images");
@@ -343,7 +550,8 @@ internal static class IntegrationChecks
             var typeGroups = storageTypes.GetProperty("groups").EnumerateArray()
                 .Select(item => item.GetProperty("code").GetString()!).ToList();
             Check(typeGroups.Count > 0
-                && typeGroups.All(code => code is "Accounting" or "AccountingDocumentType" or "AccountingSiteCategory" or "AttendanceCard"),
+                && typeGroups.All(code => code is "Accounting" or "AccountingDocumentType" or "AccountingSiteCategory"
+                    or "AccountingVariationOrder" or "AttendanceCard"),
                 "storage types only expose whitelisted groups");
             var typeDictGroups = storageTypes.GetProperty("dicts").EnumerateArray()
                 .Select(item => item.GetProperty("groupName").GetString()!).Distinct().ToList();

@@ -34,6 +34,12 @@ const router = createRouter({
           meta: { title: '會計收據' },
         },
         {
+          path: 'variation-orders',
+          name: 'variation-orders',
+          component: () => import('@/views/variationOrder/VariationOrderView.vue'),
+          meta: { title: '變更單據' },
+        },
+        {
           path: 'storage',
           name: 'storage',
           component: () => import('@/views/storage/StorageView.vue'),
@@ -58,6 +64,12 @@ const router = createRouter({
           meta: { title: '用戶管理' },
         },
       ],
+    },
+    {
+      path: '/print/variation-order',
+      name: 'variation-order-print',
+      component: () => import('@/views/variationOrder/VariationOrderPrintView.vue'),
+      meta: { requiresAuth: true, title: '變更單據 PDF' },
     },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],

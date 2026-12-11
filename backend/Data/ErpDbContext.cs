@@ -3,6 +3,7 @@ using MC.Erp.Features.Attendance.Entities;
 using MC.Erp.Features.Identity.Entities;
 using MC.Erp.Features.Storage.Entities;
 using MC.Erp.Features.System.Entities;
+using MC.Erp.Features.VariationOrder.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace MC.Erp.Data;
@@ -33,6 +34,9 @@ public sealed class ErpDbContext(DbContextOptions<ErpDbContext> options) : DbCon
     public DbSet<FileItem> FileItems => Set<FileItem>();
     public DbSet<Receipt> Receipts => Set<Receipt>();
 
+    // VariationOrder
+    public DbSet<VariationOrder> VariationOrders => Set<VariationOrder>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Receipt>(entity =>
@@ -57,6 +61,23 @@ public sealed class ErpDbContext(DbContextOptions<ErpDbContext> options) : DbCon
             entity.HasOne(receipt => receipt.DocumentTypeDict).WithMany().HasForeignKey(receipt => receipt.DocumentTypeDictId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(receipt => receipt.TypeDict).WithMany().HasForeignKey(receipt => receipt.Type).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(receipt => receipt.SiteCategoryDict).WithMany().HasForeignKey(receipt => receipt.SiteCategoryDictId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<VariationOrder>(entity =>
+        {
+            entity.ToTable("accounting_variation_orders");
+            entity.Property(order => order.Remark).HasMaxLength(2000);
+            entity.Property(order => order.Version).IsConcurrencyToken();
+            entity.HasIndex(order => new { order.SiteCategoryDictId, order.EventAt });
+            entity.HasIndex(order => order.BeforePhotoId);
+            entity.HasIndex(order => order.AfterPhotoId);
+            // 三個 HasOne 只為導航；migration 會把 FK drop 掉（AGENTS.md 死規定）
+            entity.HasOne(order => order.SiteCategoryDict).WithMany()
+                .HasForeignKey(order => order.SiteCategoryDictId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(order => order.BeforePhoto).WithMany()
+                .HasForeignKey(order => order.BeforePhotoId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(order => order.AfterPhoto).WithMany()
+                .HasForeignKey(order => order.AfterPhotoId).OnDelete(DeleteBehavior.Restrict);
         });
 
         // Identity 模塊
