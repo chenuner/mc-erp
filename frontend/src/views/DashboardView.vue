@@ -7,7 +7,7 @@ import { getSpendingStats } from '@/api/accounting'
 import type { SpendingStatsDto } from '@/api/accounting'
 import type { EChartsOption } from 'echarts'
 import { useAuthStore } from '@/stores/auth'
-import { beijingParts } from '@/utils/time'
+import { beijingParts, formatBeijingDate } from '@/utils/time'
 import {
   addMonths,
   buildCalendarCells,
@@ -98,6 +98,7 @@ function backToThisMonth() {
 const rank = computed(() => (stats.value ? mergeTopCategories(stats.value.categories) : []))
 const sites = computed(() => (stats.value ? mergeTopSites(stats.value.sites) : []))
 const cells = computed(() => (stats.value ? buildCalendarCells(stats.value.month, stats.value.daily) : []))
+const today = formatBeijingDate(Date.now())
 
 /** 日曆色深：按當月單日最高支出歸一化到 0–1，0 是沒有支出。 */
 function heatOf(amount: number): string {
@@ -272,7 +273,9 @@ const siteOption = computed<EChartsOption>(() => ({
         </div>
       </header>
 
-      <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
+      <el-alert v-if="error" :title="error" type="error" show-icon :closable="false">
+        <button type="button" class="alert-retry" @click="load()">重試</button>
+      </el-alert>
 
       <div v-loading="loading" class="dashboard-body">
         <!-- KPI -->
@@ -299,11 +302,18 @@ const siteOption = computed<EChartsOption>(() => ({
             <strong class="kpi-value tabular">{{ previous == null ? '—' : `HKD ${formatHkd(previous)}` }}</strong>
             <span class="kpi-hint">{{ previous == null ? '上月沒有票據可比' : '上月同口徑合計' }}</span>
           </article>
-          <article class="kpi mc-card" :class="{ 'kpi--alert': (stats?.pendingRateCount ?? 0) > 0 }">
+          <article
+            class="kpi mc-card"
+            :class="{ 'kpi--alert': (stats?.pendingRateCount ?? 0) > 0, 'kpi--link': (stats?.pendingRateCount ?? 0) > 0 }"
+            :role="(stats?.pendingRateCount ?? 0) > 0 ? 'link' : undefined"
+            :tabindex="(stats?.pendingRateCount ?? 0) > 0 ? 0 : undefined"
+            @click="(stats?.pendingRateCount ?? 0) > 0 && router.push('/system/basis/exchange-rates')"
+            @keyup.enter="(stats?.pendingRateCount ?? 0) > 0 && router.push('/system/basis/exchange-rates')"
+          >
             <span class="kpi-label">待補匯率</span>
             <strong class="kpi-value tabular">{{ stats?.pendingRateCount ?? 0 }} <small>張</small></strong>
             <span class="kpi-hint">
-              {{ (stats?.pendingRateCount ?? 0) > 0 ? '這些票據尚未折算成港元' : '全部票據已折算' }}
+              {{ (stats?.pendingRateCount ?? 0) > 0 ? '點擊前往匯率管理補齊' : '全部票據已折算' }}
             </span>
           </article>
         </section>
@@ -314,7 +324,8 @@ const siteOption = computed<EChartsOption>(() => ({
             <h2 class="panel-title">支出趨勢</h2>
             <span class="panel-hint">近 12 個月</span>
           </div>
-          <AppChart :option="trendOption" height="260px" />
+          <AppChart v-if="stats && stats.monthlyTrend.length" :option="trendOption" height="260px" />
+          <el-empty v-else description="本月尚無支出記錄" :image-size="80" />
         </section>
 
         <!-- 分類排行 -->
@@ -336,7 +347,7 @@ const siteOption = computed<EChartsOption>(() => ({
               </li>
             </ol>
           </div>
-          <el-empty v-else description="本月還沒有票據" :image-size="80" />
+          <el-empty v-else description="本月尚無支出記錄" :image-size="80" />
         </section>
 
         <!-- 支出日曆 -->
@@ -351,7 +362,7 @@ const siteOption = computed<EChartsOption>(() => ({
               v-for="(cell, index) in cells"
               :key="cell.date ?? `blank-${index}`"
               class="calendar-cell"
-              :class="{ 'is-blank': !cell.date, 'is-filled': cell.date && cell.amount > 0 }"
+              :class="{ 'is-blank': !cell.date, 'is-filled': cell.date && cell.amount > 0, 'is-today': cell.date === today }"
               :style="cell.date ? { '--heat': heatOf(cell.amount) } : undefined"
               :title="cell.date ? (cell.amount > 0 ? `${cell.date}：HKD ${formatHkd(cell.amount)}（${cell.count} 筆）` : `${cell.date}：沒有支出`) : undefined"
             >
@@ -574,6 +585,34 @@ const siteOption = computed<EChartsOption>(() => ({
   border-color: rgb(230 162 60 / 55%);
 }
 
+.kpi--link {
+  cursor: pointer;
+}
+
+.kpi--link:hover,
+.kpi--link:focus-visible {
+  border-color: rgb(230 162 60 / 85%);
+  outline: none;
+  box-shadow: 0 6px 18px rgb(29 91 191 / 12%);
+}
+
+.alert-retry {
+  margin-top: 6px;
+  padding: 4px 14px;
+  font: inherit;
+  font-size: 12px;
+  color: #B42318;
+  cursor: pointer;
+  background: #fff;
+  border: 1px solid #B42318;
+  border-radius: 999px;
+}
+
+.alert-retry:hover {
+  color: #fff;
+  background: #B42318;
+}
+
 .kpi-label {
   font-size: 12px;
   color: var(--mc-text-secondary);
@@ -721,6 +760,11 @@ const siteOption = computed<EChartsOption>(() => ({
 
 .calendar-cell.is-filled {
   background: rgb(29 91 191 / calc(0.08 + var(--heat, 0) * 0.42));
+}
+
+.calendar-cell.is-today {
+  outline: 2px solid #1D5BBF;
+  outline-offset: -2px;
 }
 
 .cell-day {
