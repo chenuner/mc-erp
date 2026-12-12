@@ -308,7 +308,8 @@ receipt.ExchangeRateDate = converted?.RateDate;
 3. `ExchangeRateRules.ToHkd(1000m, 1.17247025m) == 1172.47m`；銀行家捨入案例（`0.005` → `0.00`、`0.015` → `0.02`）。
 4. `ExchangeRateRules.IsUsable`：同一天、差 7 天 → true；差 8 天、晚於目標日 → false。
 5. `ExchangeRateRules.ResolveDate(null, utc)`：`2026-12-12T15:00Z` → `2026-12-12`；`2026-12-12T17:00Z`（香港已 12-13）→ `2026-12-13`。
-6. 抓取失敗降級：`new HttpClient(new StubHandler(HttpStatusCode.InternalServerError))` 建 `FrankfurterClient`，服務層 `ResolveAsync` 回 null 並記 Warning（stub handler 約 15 行，不引入測試套件）。
+6. 抓取失敗：`new HttpClient(new StubHandler(HttpStatusCode.InternalServerError))` 建 `FrankfurterClient`，`GetDayAsync` 拋 `HttpRequestException`（stub handler 約 15 行，不引入測試套件）；服務層把異常吞成 null 並記 Warning，由 `--integration` 與手動驗收覆蓋。
+7. `ExchangeRateRules.IsHkd`：`null`、`hkd`、` HKD ` 的判斷（HKD 票據不查表、不打 API）。
 
 `--integration`（需 DB，可選）：保存一張 CNY 票據後 `HkdAmount` 非空且等於試算值；清空 `sys_exchange_rates` 後回填能把港幣金額補回。
 
