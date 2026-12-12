@@ -1,7 +1,7 @@
 # 工作台支出儀表盤 設計規格
 
 - 日期：2026-12-12
-- 狀態：待確認（規格，未實作）
+- 狀態：已確認（2026-12-12，決策見 §7）
 - 相關文檔：[design-system.md](../../../specs/design-system.md)、[accounting.md](../../../specs/domain/accounting.md)、[status.md](../../../specs/status.md)
 
 ## 1. 背景與目標
@@ -36,6 +36,9 @@
 │ ┌──────────────────────────────────┐
 │ │ 支出日曆（當月每日金額）           │
 │ └──────────────────────────────────┘
+│ ┌──────────────────────────────────┐
+│ │ 地盤支出排行（當月，柱狀降序）     │
+│ └──────────────────────────────────┘
 ```
 
 - 月份切換：`◀ 2026年12月 ▶`，不允許選未來月份；預設香港時間當月。
@@ -69,8 +72,14 @@
 
 - 當月 1 號到月末，按週排列，週日開始；每格：日期數字 + 當日合計（`-254.80` 這種帶負號風格不需，直接金額）。
 - 有支出：深色文字 + 淺藍底 `#E8F0FC`；無支出：灰字 `#6B7280`；今日：藍色描邊。
-- 點某天 → 跳會計頁並帶該日篩選（若會計頁不支援 query 篩選，本階段先不做跳轉，見 §7 Q3）。
+- 點某天不跳轉（本階段純展示，見 §7）。
 - 圖例：`HKD · 按票據日（ReceiptDate）分組`。
+
+### 3.5 地盤支出排行（柱狀）
+
+- 當月按地盤分類（`Receipt.SiteCategoryDictId`）聚合，降序，最多 10 個；`Receipt.SiteCategoryDictId` 為空歸「未指定」，固定排最後。
+- 柱狀：主色 `#1D5BBF`，柱頂金額標籤（千分位、2 位小數），x 軸地盤名（過長截斷 + tooltip 全名），符合 design-system「各地盤支出對比：降序 + 柱頂數值」。
+- 地盤層級（多層字典）只按票據直接掛的那一層聚合，不向上捲動。
 
 ## 4. 後端設計
 
@@ -95,11 +104,11 @@ GET /api/accounting/stats/spending?month=2026-12     (Admin)
   "daily": [ { "date": "2026-12-01", "totalHkd": 254.80, "count": 3 } ],  // 整月每天，無支出補 0
   "monthlyTrend": [ { "month": "2026-01", "totalHkd": 5230.00 } ],        // 近 12 個月，含當月
   "categories": [ { "dictId": "…", "name": "餐飲", "totalHkd": 2545.77, "count": 35, "share": 0.30 } ],
-  "sites": [ { "dictId": "…", "name": "牛房", "totalHkd": 3200.00, "count": 12 } ]  // 未分類歸「未指定」
+  "sites": [ { "dictId": null, "name": "未指定", "totalHkd": 3200.00, "count": 12 } ]  // 降序，未指定固定最後
 }
 ```
 
-> `sites` 先回傳但不一定畫（§7 Q1）；有它才能最快加地盤柱狀。
+> `sites` 固定回傳並畫柱狀（§3.5），降序最多 10 個。
 
 ### 4.2 聚合規則
 
@@ -108,8 +117,8 @@ GET /api/accounting/stats/spending?month=2026-12     (Admin)
 - 總額：各票據已折算的 `HkdAmount` 相加，最後一次 `decimal.Round(x, 2, MidpointRounding.ToEven)`。
 - 待補匯率張數：`Amount != null && CurrencyCode != null && HkdAmount == null && ReceiptDate` 在當月。
 - 較上月：上一個自然月整月總額；為 0 或無票據 → `null`。
-- 分類／地盤名稱 join `sys_dict`；字典缺失（理論上不會）顯示 `未分類`。
-- 三次 `GroupBy` 聚合查詢（daily / categories+sites / trend），都走 `IQueryable` 由資料庫聚合，不把票據載入記憶體。
+- 分類／地盤名稱 join `sys_dict`；字典缺失顯示 `未分類`；地盤為空歸「未指定」。
+- 四次 `GroupBy` 聚合查詢（daily / categories / sites / trend），都走 `IQueryable` 由資料庫聚合，不把票據載入記憶體。
 - 索引：暫不加（資料量小，簡單優先）；若單月票據超過 5 萬再評估 `(ReceiptDate)` 索引。
 
 ### 4.3 檔案落點
@@ -128,6 +137,7 @@ GET /api/accounting/stats/spending?month=2026-12     (Admin)
   - `buildCalendarCells(monthStart, daily)` → 含前置空白的格子陣列
   - `mergeTopCategories(categories, 7)` → Top 7 + 其他
   - `formatChange(current, previous)` → `+12.4%` / `—`
+  - `topSites(sites, 10)` → 降序、最多 10 個、「未指定」最後
 - `frontend/src/views/DashboardView.vue` 重寫：Admin → 圖表視圖；非 Admin → 原有模塊卡。
 - `frontend/src/api/accounting.ts`：加 `getSpendingStats(month)`。
 - 樣式只用設計系統 token（主色 `#1D5BBF`、淺底 `#E8F0FC`、背景 `#F5F7FA`、文字 `#1F2937/#6B7280`、圓角 8px），圖標 Lucide，不用 emoji。
@@ -136,7 +146,7 @@ GET /api/accounting/stats/spending?month=2026-12     (Admin)
 
 **後端**
 - `Accounting.Checks` 純函數：月份解析（`2026-12`、`2026-1`、`abc`、未來月）、上月比較 null 規則。
-- 集成檢查（`--integration`）：種 4 張票據（本月兩張不同分類、上月一張、一張 `HkdAmount=null`），斷言 `totalHkd`、`receiptCount`、`pendingRateCount`、`daily` 補 0 天數、`monthlyTrend` 長度 12、`categories` 降序與 share 合計 ≈ 1。
+- 集成檢查（`--integration`）：種 4 張票據（本月兩張不同分類、上月一張、一張 `HkdAmount=null`，其中兩張掛不同地盤、一張不掛），斷言 `totalHkd`、`receiptCount`、`pendingRateCount`、`daily` 補 0 天數、`monthlyTrend` 長度 12、`categories` 降序與 share 合計 ≈ 1、`sites` 降序且「未指定」在最後。
 
 **前端**
 - `frontend/src/utils/dashboard.ts` 純函數檢查腳本（加到 `pnpm check`）。
@@ -149,14 +159,16 @@ GET /api/accounting/stats/spending?month=2026-12     (Admin)
 4. 非 Admin 登入 → 仍是三張模塊卡，不發統計請求。
 5. 1440×900 首屏能看到 KPI + 趨勢 + 排行；768 寬為單列可滾動。
 
-## 7. 待你確認的三點
+## 7. 已定決策（2026-12-12）
 
-- **Q1 地盤維度**：`sites` 數據我會一起回傳，但畫面預設不畫（B 方案只有三塊）。要不要順手加「各地盤支出排行」柱狀圖？加的話日曆下方多一行，符合 design-system 柱狀規範。
-- **Q2 「大趨勢」口徑**：我按「近 12 個月月度折線」設計，日曆負責當月每日。若你想看的是「當月每日折線」（截圖那種），改為近 30 天／當月每日，日曆就變成重複資訊——你選一個。
-- **Q3 點擊跳轉**：日曆點某天／分類點某項 → 跳到會計頁帶篩選。需要會計頁支援 URL query 預填；若你不想要這層聯動，我就只做純展示。
+- **大趨勢口徑**：近 12 個月月度折線（含當月），日曆負責當月每日，兩者互補。
+- **地盤維度**：加「地盤支出排行」柱狀圖，日曆下方一行；`sites` 一定回傳。
+- **點擊跳轉**：純展示，日曆／分類／地盤都不跳轉；會計頁 query 預填另案。
 
 ## 8. 分期建議
 
 - **P1（本次）**：後端 stats 端點 + 工作台 KPI／趨勢／分類排行（含空狀態、錯誤態、權限分流）。
-- **P2（本次）**：支出日曆（依 Q3 決定是否加跳轉）。
+- **P2（本次）**：支出日曆 + 地盤支出排行。
 - **P3（另案）**：考勤薪酬卡片與工數趨勢（需要新的 attendance stats 端點）。
+
+
