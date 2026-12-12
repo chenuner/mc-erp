@@ -220,6 +220,17 @@ using (var failing = new HttpClient(new StubHandler(HttpStatusCode.InternalServe
     }
     catch (HttpRequestException) { checks++; }
 }
+// 儀表盤月份解析：缺省用香港當月；格式錯、未來月、太早的月都要拒
+var statsToday = new DateOnly(2026, 12, 12);
+Check(SpendingMonth.TryParse(null, statsToday, out var defStart, out var defEnd, out _), "null month = current");
+Check(defStart == new DateOnly(2026, 12, 1) && defEnd == new DateOnly(2026, 12, 31), "current month range");
+Check(SpendingMonth.TryParse("2026-02", statsToday, out var febStart, out var febEnd, out _)
+    && febStart == new DateOnly(2026, 2, 1) && febEnd == new DateOnly(2026, 2, 28), "feb 28 range");
+Check(!SpendingMonth.TryParse("2026-1", statsToday, out _, out _, out var fmtError) && fmtError == "月份格式不正確", "bad format rejected");
+Check(!SpendingMonth.TryParse("2027-01", statsToday, out _, out _, out var futureError) && futureError == "月份不能晚於當月", "future month rejected");
+Check(!SpendingMonth.TryParse("1999-12", statsToday, out _, out _, out var oldError) && oldError == "月份不能早於 2000-01", "too old rejected");
+Check(SpendingMonth.TrendStart(new DateOnly(2026, 1, 1)) == new DateOnly(2025, 2, 1), "trend start across year");
+Check(SpendingMonth.TrendStart(new DateOnly(2026, 12, 1)) == new DateOnly(2026, 1, 1), "trend start same year");
 Console.WriteLine($"PASS: {checks} accounting checks (no Azure calls)");
 if (args.Contains("--integration")) await IntegrationChecks.RunAsync();
 
