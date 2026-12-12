@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
     "typecheck": "vue-tsc -b",
-    "check": "node --experimental-strip-types scripts/check-crop.ts && node --experimental-strip-types scripts/check-dicts.ts && node --experimental-strip-types scripts/check-variation-order.ts && node --experimental-strip-types scripts/check-settings.ts",
+    "check": "node --experimental-strip-types scripts/check-crop.ts && node --experimental-strip-types scripts/check-dicts.ts && node --experimental-strip-types scripts/check-variation-order.ts && node --experimental-strip-types scripts/check-settings.ts && node --experimental-strip-types scripts/check-dashboard.ts",
     "preview": "vite preview"
   },
   "dependencies": {
