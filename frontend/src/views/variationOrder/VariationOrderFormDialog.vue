@@ -6,6 +6,7 @@ import VariationPhotoUpload from '@/components/variationOrder/VariationPhotoUplo
 import { deleteFile } from '@/api/storage'
 import type { SysDictDto } from '@/api/system'
 import { createVariationOrder, updateVariationOrder, type VariationOrderDto } from '@/api/variationOrder'
+import { beijingParts, fromBeijingLocal } from '@/utils/time'
 
 /**
  * 變更單據新增／編輯對話框。
@@ -33,7 +34,7 @@ let savedOnce = false
 
 const form = reactive({
   siteCategoryDictId: '',
-  eventAt: null as string | null,
+  eventAt: null as Date | null,
   beforePhotoId: null as string | null,
   afterPhotoId: null as string | null,
   remark: '',
@@ -44,23 +45,25 @@ const rules: FormRules = {
   siteCategoryDictId: [{ required: true, message: '請選擇地盤', trigger: 'change' }],
 }
 
-/** 後端時間（ISO/UTC）轉成本地 datetime 輸入框的字串，避免 `<input>` 顯示時區偏移。 */
-function toLocalInput(value: string | null): string | null {
+/**
+ * 後端時間（ISO/UTC）→ 編輯器綁定用的 `Date`：年月日時分秒裝成北京時間的牆上時鐘，
+ * 日期元件（按本地方法取欄位）就正好顯示北京時間；`format` 固定 `YYYY-MM-DD HH:mm:ss`。
+ */
+function toEditorDate(value: string | null): Date | null {
   if (!value) return null
-  const date = new Date(value)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+  const p = beijingParts(value)
+  return new Date(p.year, p.month - 1, p.day, p.hour, p.minute, p.second)
 }
 
-/** 本地 datetime 輸入框的字串轉 ISO；空值存 null。 */
-function toIso(value: string | null): string | null {
-  return value ? new Date(value).toISOString() : null
+/** 編輯器 `Date` 按北京時間解釋成真實 UTC `Date`；空值存 null。 */
+function fromEditorDate(value: Date | null): Date | null {
+  return value ? fromBeijingLocal(value) : null
 }
 
 function fill(order: VariationOrderDto) {
   Object.assign(form, {
     siteCategoryDictId: order.siteCategoryDictId,
-    eventAt: toLocalInput(order.eventAt),
+    eventAt: toEditorDate(order.eventAt),
     beforePhotoId: order.beforePhotoId,
     afterPhotoId: order.afterPhotoId,
     remark: order.remark ?? '',
@@ -71,7 +74,7 @@ function fill(order: VariationOrderDto) {
 function resetForm() {
   Object.assign(form, {
     siteCategoryDictId: '',
-    eventAt: toLocalInput(new Date().toISOString()),
+    eventAt: new Date(),
     beforePhotoId: null,
     afterPhotoId: null,
     remark: '',
@@ -118,7 +121,7 @@ async function save() {
   try {
     const payload = {
       siteCategoryDictId: form.siteCategoryDictId,
-      eventAt: toIso(form.eventAt),
+      eventAt: fromEditorDate(form.eventAt)?.toISOString() ?? null,
       beforeAt: props.order?.beforeAt ?? null,
       afterAt: props.order?.afterAt ?? null,
       beforePhotoId: form.beforePhotoId,
@@ -154,7 +157,7 @@ async function save() {
         <DictTreeSelect v-model="form.siteCategoryDictId" :dicts="siteCategories" placeholder="請選擇地盤" />
       </el-form-item>
       <el-form-item label="事件時間">
-        <el-date-picker v-model="form.eventAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss"
+        <el-date-picker v-model="form.eventAt" type="datetime" format="YYYY-MM-DD HH:mm:ss"
           placeholder="可留空" />
       </el-form-item>
       <div class="photo-pair">

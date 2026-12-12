@@ -80,6 +80,23 @@ internal static class IntegrationChecks
                 if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"POST {path}: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
                 return await response.Content.ReadFromJsonAsync<JsonElement>();
             }
+            // 直接種一筆本地匯率，讓折算不依賴外網（Frankfurter 沒 SLA，測試不能靠它）
+            async Task SeedRateAsync(string currency, DateOnly date, decimal rateToHkd)
+            {
+                await using var seed = new NpgsqlConnection(isolatedConnection);
+                await seed.OpenAsync();
+                await using var command = new NpgsqlCommand(
+                    """
+                    INSERT INTO sys_exchange_rates ("Id", "CurrencyCode", "RateDate", "RateToHkd", "Source", "FetchedAt")
+                    VALUES (@id, @currency, @date, @rate, 'ECB', now())
+                    ON CONFLICT ("CurrencyCode", "RateDate") DO NOTHING
+                    """, seed);
+                command.Parameters.AddWithValue("id", Guid.NewGuid());
+                command.Parameters.AddWithValue("currency", currency);
+                command.Parameters.AddWithValue("date", date);
+                command.Parameters.AddWithValue("rate", rateToHkd);
+                await command.ExecuteNonQueryAsync();
+            }
             var status = await Get("accounting/status");
             Check(!status.GetProperty("ocrConfigured").GetBoolean(), "unconfigured OCR state");
             var categories = await Get("system/dicts/group/Accounting");
@@ -237,6 +254,8 @@ internal static class IntegrationChecks
                 && allHkd.GetProperty("amount").GetDecimal() == 330m && totals.GetProperty("missingAmount").GetInt32() == 0,
                 "totals cover the whole filtered result, not the current page");
             // 換一種幣種後合計分幣種列出，HKD 和 USD 不會加在一起
+            // （先種一筆 USD 匯率，讓折算走本地表，整合檢查不依賴外網）
+            await SeedRateAsync("USD", new DateOnly(2026, 6, 1), 7.8m);
             using (var usd = await client.PutAsJsonAsync($"accounting/receipts/{manual.Id}",
                 new UpdateReceiptRequest(manual.Version, manual.DocumentTypeDictId, materialId, categoryB,
                     new DateOnly(2026, 6, 1), 110m, "USD", "Supplier", "INV-1", null)))
@@ -244,6 +263,9 @@ internal static class IntegrationChecks
                 Check(usd.StatusCode == HttpStatusCode.OK, "receipt currency changed");
                 manual = (await usd.Content.ReadFromJsonAsync<ReceiptResponse>())!;
             }
+            // 保存票據時就折算：110 USD × 7.8 = 858.00 HKD，匯率與匯率日一起存下來
+            Check(manual.HkdAmount == 858.00m && manual.ExchangeRate == 7.8m
+                && manual.ExchangeRateDate == new DateOnly(2026, 6, 1), "saving a foreign receipt converts to HKD");
             var currencyTotals = (await Get("accounting/receipts?start=2026-01-01&end=2026-12-31"))
                 .GetProperty("totals").GetProperty("amounts").EnumerateArray().ToList();
             Check(currencyTotals.Count == 2
@@ -279,6 +301,90 @@ internal static class IntegrationChecks
             first = await Save(first, categoryB, new DateOnly(2026, 1, 1));
             Check(first.Amount == 110m && first.CurrencyCode == "HKD", "saved receipt keeps amount and currency");
 
+            // ---- 工作台支出統計（儀表盤）----
+            // 2026-12 早就有一張(second：材料、地盤A、12-31、110 HKD)。這裡再種：
+            // 2026-12-03 地盤B 100 HKD；2026-09/10 三張與一張「金額填了但沒幣種」；
+            // 待補匯率那張用 ZWL（ECB 沒有這個幣別，打不通外網時也不會被補上），測試不依賴外網。
+            async Task<ReceiptResponse> SeedReceiptAsync(Guid category, Guid? site, DateOnly date,
+                decimal? amount, string? currency, Guid document = default)
+            {
+                // 建票據的請求不收日期／金額（參數只為下面保存那一步準備），這裡只負責建
+                using var created = await client.PostAsJsonAsync("accounting/receipts", new { documentTypeDictId = document == default ? documentId : document });
+                if (!created.IsSuccessStatusCode) throw new InvalidOperationException($"Seed create: {created.StatusCode} {await created.Content.ReadAsStringAsync()}");
+                var draft = (await created.Content.ReadFromJsonAsync<ReceiptResponse>())!;
+                using var saved = await client.PutAsJsonAsync($"accounting/receipts/{draft.Id}",
+                    new UpdateReceiptRequest(draft.Version, draft.DocumentTypeDictId, category, site, date, amount, currency, null, null, null));
+                if (!saved.IsSuccessStatusCode) throw new InvalidOperationException($"Seed save: {saved.StatusCode} {await saved.Content.ReadAsStringAsync()}");
+                return (await saved.Content.ReadFromJsonAsync<ReceiptResponse>())!;
+            }
+            await SeedReceiptAsync(materialId, categoryB, new DateOnly(2026, 12, 3), 100m, "HKD");
+            await SeedReceiptAsync(materialId, categoryA, new DateOnly(2026, 10, 20), 50m, "HKD");
+            await SeedReceiptAsync(materialId, categoryA, new DateOnly(2026, 9, 15), 30m, "HKD");
+            var pendingRate = await SeedReceiptAsync(materialId, categoryA, new DateOnly(2026, 10, 5), 77m, "ZWL");
+            Check(pendingRate.HkdAmount == null && pendingRate.Amount == 77m, "currency without an ECB quote stays pending");
+            var noCurrency = await SeedReceiptAsync(materialId, categoryA, new DateOnly(2026, 10, 4), 5m, null);
+            Check(noCurrency.HkdAmount == null, "amount without currency is not converted");
+
+            var stats = await Get("accounting/stats/spending?month=2026-12");
+            Check(stats.GetProperty("month").GetString() == "2026-12"
+                && stats.GetProperty("monthStart").GetString() == "2026-12-01"
+                && stats.GetProperty("monthEnd").GetString() == "2026-12-31", "stats echoes month and range");
+            // 本月：second 110(地盤A) + 12-03 100(地盤B)。待補匯率那張在 10 月，只驗它不進分類金額
+            Check(stats.GetProperty("totalHkd").GetDecimal() == 210.00m, "stats month total");
+            Check(stats.GetProperty("receiptCount").GetInt32() == 2, "stats receipt count");
+            Check(stats.GetProperty("pendingRateCount").GetInt32() == 0, "stats pending rate count");
+            // 2026-11 一張票據都沒有：上月合計要回 null，前端才能顯示「—」而不是 +100%
+            Check(stats.GetProperty("previousMonthTotalHkd").ValueKind == JsonValueKind.Null, "stats previous month null when empty");
+            var statsDaily = stats.GetProperty("daily");
+            Check(statsDaily.GetArrayLength() == 31, "stats daily fills whole month");
+            Check(statsDaily[2].GetProperty("date").GetString() == "2026-12-03"
+                && statsDaily[2].GetProperty("totalHkd").GetDecimal() == 100.00m
+                && statsDaily[2].GetProperty("count").GetInt32() == 1, "stats daily groups by date");
+            Check(statsDaily[0].GetProperty("totalHkd").GetDecimal() == 0m
+                && statsDaily[30].GetProperty("totalHkd").GetDecimal() == 110.00m, "stats daily zero-fills");
+            var statsTrend = stats.GetProperty("monthlyTrend");
+            Check(statsTrend.GetArrayLength() == 12
+                && statsTrend[0].GetProperty("month").GetString() == "2026-01"
+                && statsTrend[11].GetProperty("month").GetString() == "2026-12", "stats trend spans 12 months");
+            Check(statsTrend.EnumerateArray().First(item => item.GetProperty("month").GetString() == "2026-09")
+                    .GetProperty("totalHkd").GetDecimal() == 30.00m
+                && statsTrend.EnumerateArray().First(item => item.GetProperty("month").GetString() == "2026-10")
+                    .GetProperty("totalHkd").GetDecimal() == 50.00m, "stats trend monthly totals");
+            var statsCategories = stats.GetProperty("categories");
+            Check(statsCategories.GetArrayLength() == 1 && statsCategories[0].GetProperty("name").GetString() == "材料"
+                && statsCategories[0].GetProperty("totalHkd").GetDecimal() == 210.00m
+                && statsCategories[0].GetProperty("count").GetInt32() == 2
+                && statsCategories[0].GetProperty("share").GetDecimal() == 1.0m, "stats categories desc with share");
+            var statsSites = stats.GetProperty("sites");
+            Check(statsSites.GetArrayLength() == 2
+                && statsSites[0].GetProperty("name").GetString() == "Export A"
+                && statsSites[0].GetProperty("totalHkd").GetDecimal() == 110.00m
+                && statsSites[1].GetProperty("name").GetString() == "Export B"
+                && statsSites[1].GetProperty("totalHkd").GetDecimal() == 100.00m, "stats sites sorted desc");
+            // 待補匯率的口徑：10 月那張 ZWL 有金額、有幣種、沒有港元金額，要算進待補
+            var pendingMonth = await Get("accounting/stats/spending?month=2026-10");
+            Check(pendingMonth.GetProperty("totalHkd").GetDecimal() == 50.00m
+                && pendingMonth.GetProperty("receiptCount").GetInt32() == 3
+                && pendingMonth.GetProperty("pendingRateCount").GetInt32() == 1
+                && pendingMonth.GetProperty("categories").GetArrayLength() == 1, "pending rate receipts counted but not summed");
+            // 沒有票據的月份：金額 0、上月有數；沒有上月數據時不能編一個數字出來
+            var emptyMonth = await Get("accounting/stats/spending?month=2026-07");
+            Check(emptyMonth.GetProperty("totalHkd").GetDecimal() == 0m && emptyMonth.GetProperty("receiptCount").GetInt32() == 0
+                && emptyMonth.GetProperty("previousMonthTotalHkd").GetDecimal() == 858.00m, "empty month still reports previous total");
+            Check(emptyMonth.GetProperty("categories").GetArrayLength() == 0 && emptyMonth.GetProperty("sites").GetArrayLength() == 0,
+                "empty month has no ranking rows");
+            var firstMonth = await Get("accounting/stats/spending?month=2026-01");
+            Check(firstMonth.GetProperty("monthlyTrend").GetArrayLength() == 12
+                && firstMonth.GetProperty("monthlyTrend")[0].GetProperty("month").GetString() == "2025-02"
+                && firstMonth.GetProperty("monthlyTrend")[11].GetProperty("month").GetString() == "2026-01", "trend crosses the year without drift");
+            using (var badMonth = await client.GetAsync("accounting/stats/spending?month=2027-01"))
+                Check(badMonth.StatusCode == HttpStatusCode.BadRequest, "future month rejected");
+            using (var badFormat = await client.GetAsync("accounting/stats/spending?month=2026-1"))
+                Check(badFormat.StatusCode == HttpStatusCode.BadRequest, "bad month format rejected");
+            var currentStats = await Get("accounting/stats/spending");
+            Check(currentStats.GetProperty("month").GetString()!.Length == 7, "stats defaults to current month");
+            Check(currentStats.GetProperty("daily").GetArrayLength() >= 28, "default month has full daily series");
+
             // 必填規則：地盤分類仍必填；日期、金額、幣種可以留空
             var doomed = await Upload(documentId, png);
             using (var incomplete = await client.PutAsJsonAsync($"accounting/receipts/{doomed.Id}",
@@ -292,8 +398,10 @@ internal static class IntegrationChecks
                 Check(doomed.ReceiptDate == null && doomed.Amount == null && doomed.CurrencyCode == null, "optional fields stay empty");
             }
             var sparseTotals = (await Get("accounting/receipts")).GetProperty("totals");
+            Console.WriteLine($"sparse totals: {sparseTotals.GetRawText()}");
             Check(sparseTotals.GetProperty("missingAmount").GetInt32() == 1
-                && sparseTotals.GetProperty("amounts").EnumerateArray().Sum(item => item.GetProperty("count").GetInt32()) == 3,
+                // 種子 5 張(manual/12-03/11-20/10-15/ZWL) + 12-04 那張只有金額沒幣種 + first + second
+                && sparseTotals.GetProperty("amounts").EnumerateArray().Sum(item => item.GetProperty("count").GetInt32()) == 8,
                 "receipts without an amount are counted but not summed");
             using (var confirmGone = await client.PostAsJsonAsync($"accounting/receipts/{doomed.Id}/confirm", new { doomed.Version }))
                 Check(confirmGone.StatusCode == HttpStatusCode.NotFound, "confirm endpoint removed");
@@ -642,11 +750,55 @@ internal static class IntegrationChecks
                 enableDocument.EnsureSuccessStatusCode();
             using (var disabled = await client.PutAsJsonAsync($"system/dicts/{materialId}", new { enabled = false })) disabled.EnsureSuccessStatusCode();
             filtered = await Get("accounting/receipts");
-            Check(filtered.GetProperty("total").GetInt32() == 3, "disabled category history retained");
+            Check(filtered.GetProperty("total").GetInt32() == 8, "disabled category history retained");
             using (var enableMaterial = await client.PutAsJsonAsync($"system/dicts/{materialId}", new { enabled = true }))
                 enableMaterial.EnsureSuccessStatusCode();
             using (var deleteDictOne = await client.DeleteAsync($"system/dicts/{dictOneId}")) deleteDictOne.EnsureSuccessStatusCode();
             using (var deleteDictTwo = await client.DeleteAsync($"system/dicts/{dictTwoId}")) deleteDictTwo.EnsureSuccessStatusCode();
+            // 匯率回填：先種一筆 CNY 匯率，再插一張「有金額但沒有港元金額」的票據，
+            // 回填後必須寫入港元金額、用的匯率與匯率日，但不得改動 Version（回填不是使用者保存）
+            var rateDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1));
+            var pendingReceiptId = Guid.NewGuid();
+            var pendingReceiptVersion = Guid.NewGuid();
+            await using (var seed = new NpgsqlConnection(isolatedConnection))
+            {
+                await seed.OpenAsync();
+                await using var rate = new NpgsqlCommand(
+                    """
+                    INSERT INTO sys_exchange_rates ("Id", "CurrencyCode", "RateDate", "RateToHkd", "Source", "FetchedAt")
+                    VALUES (@id, 'CNY', @date, 1.17, 'ECB', now())
+                    ON CONFLICT ("CurrencyCode", "RateDate") DO NOTHING
+                    """, seed);
+                rate.Parameters.AddWithValue("id", Guid.NewGuid());
+                rate.Parameters.AddWithValue("date", rateDate);
+                await rate.ExecuteNonQueryAsync();
+                await using var receipt = new NpgsqlCommand(
+                    """
+                    INSERT INTO accounting_receipts ("Id", "Version", "DocumentTypeDictId", "Type", "ReceiptDate",
+                        "Amount", "CurrencyCode", "OcrStatus", "IsDeleted", "CreatedAt", "UpdatedAt")
+                    VALUES (@id, @version, @document, @type, @date, 1000, 'CNY', 'NotStarted', false, now(), now())
+                    """, seed);
+                receipt.Parameters.AddWithValue("id", pendingReceiptId);
+                receipt.Parameters.AddWithValue("version", pendingReceiptVersion);
+                receipt.Parameters.AddWithValue("document", documentId);
+                receipt.Parameters.AddWithValue("type", pendingId);
+                receipt.Parameters.AddWithValue("date", rateDate);
+                await receipt.ExecuteNonQueryAsync();
+            }
+            var pendingBefore = (await Get("system/exchange-rates")).GetProperty("pendingReceipts").GetInt32();
+            var backfilled = await Post("system/exchange-rates/backfill", new { });
+            Check(backfilled.GetProperty("updated").GetInt32() >= 1, "backfill converts pending receipt");
+            var converted = await Get($"accounting/receipts/{pendingReceiptId}");
+            Check(converted.GetProperty("hkdAmount").GetDecimal() == 1170.00m, "backfill writes HKD amount");
+            Check(converted.GetProperty("exchangeRate").GetDecimal() == 1.17m, "backfill stores applied rate");
+            Check(converted.GetProperty("exchangeRateDate").GetString() == rateDate.ToString("yyyy-MM-dd"),
+                "backfill stores rate date");
+            Check(converted.GetProperty("version").GetGuid() == pendingReceiptVersion, "backfill keeps version");
+            var pendingAfter = (await Get("system/exchange-rates")).GetProperty("pendingReceipts").GetInt32();
+            Check(pendingAfter == pendingBefore - backfilled.GetProperty("updated").GetInt32(),
+                "pending count drops by exactly what backfill wrote");
+            var backfilledAgain = await Post("system/exchange-rates/backfill", new { });
+            Check(backfilledAgain.GetProperty("updated").GetInt32() == 0, "second backfill has nothing to do");
             // 多層結構：<上級>.<流水> 識別碼、自引用禁止、有下級不能刪
             var siteGroup = (await Post("system/dict-groups", new { name = "Hierarchy Check" })).GetProperty("code").GetString()!;
             var barn = await Post("system/dicts", new { groupName = siteGroup, label = "1" });
@@ -873,6 +1025,12 @@ internal static class IntegrationChecks
             using (var deniedSave = await client.PutAsJsonAsync("system/settings",
                        new { values = new Dictionary<string, string?> { ["CompanyNameZh"] = "hijack" } }))
                 Check(deniedSave.StatusCode == HttpStatusCode.Forbidden, "non-admin cannot save settings");
+            using (var deniedRates = await client.GetAsync("system/exchange-rates"))
+                Check(deniedRates.StatusCode == HttpStatusCode.Forbidden, "non-admin cannot read exchange rates");
+            using (var deniedBackfill = await client.PostAsJsonAsync("system/exchange-rates/backfill", new { }))
+                Check(deniedBackfill.StatusCode == HttpStatusCode.Forbidden, "non-admin cannot backfill receipts");
+            using (var deniedSync = await client.PostAsJsonAsync("system/exchange-rates/sync", new { from = "2026-12-01", to = "2026-12-02" }))
+                Check(deniedSync.StatusCode == HttpStatusCode.Forbidden, "non-admin cannot sync exchange rates");
         }
         finally
         {

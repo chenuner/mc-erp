@@ -1,24 +1,26 @@
+/**
+ * 變更單列印／列表的時間格式：一律北京時間，格式 `YYYY-MM-DD HH:mm:ss`。
+ */
+import { addBeijingDays, beijingDayStart, formatBeijingDateTime } from './time.ts'
+
 export interface VariationOrderPrintPage<T> {
   rows: T[]
   showSummary: boolean
 }
 
-/** 本地日期加天數：用本地時間建 Date，避免 `new Date('yyyy-MM-dd')` 的 UTC 偏移。 */
+/** 北京時間日期字串（`YYYY-MM-DD`）加天數。 */
 export function addDays(date: string, days: number): string {
-  const next = new Date(`${date}T00:00:00`)
-  next.setDate(next.getDate() + days)
-  return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`
+  return addBeijingDays(date, days)
 }
 
-/** 香港時間當天 00:00 轉 ISO；後端按 UTC 比較。 */
+/** 北京時間當天 00:00 轉 ISO；後端按 UTC 比較。 */
 export function dayStartIso(date: string): string {
-  return new Date(`${date}T00:00:00+08:00`).toISOString()
+  return beijingDayStart(date).toISOString()
 }
 
-const dateTimeFormat = new Intl.DateTimeFormat('zh-HK', { dateStyle: 'medium', timeStyle: 'short' })
-
+/** 北京時間 `YYYY-MM-DD HH:mm:ss`；空值回 `—`。 */
 export function formatDateTime(value: string | null): string {
-  return value ? dateTimeFormat.format(new Date(value)) : '—'
+  return formatBeijingDateTime(value)
 }
 
 /** 每頁 rowsPerPage 行；最後一頁剛好滿行時，追加一頁 0 行的簽名頁。0 行回空陣列。 */

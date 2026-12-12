@@ -75,6 +75,23 @@
 
 ---
 
+## 日期與時間格式（強制）
+
+- **時區**：全站一律按**北京時間（UTC+08:00）**顯示與輸入，不跟瀏覽器時區走。後端存 `timestamptz`（絕對時刻）；前端只用 `frontend/src/utils/time.ts` 的函數換算，禁止直接用 `new Date().getFullYear()` / `getHours()` / `Intl.DateTimeFormat` 不帶時區 / `toLocaleString` 這類本地時區方法。
+- **只允許兩種格式，不許有第三種**：
+
+| 精度 | 格式 | 例子 |
+|------|------|------|
+| 日期 | `YYYY-MM-DD` | `2026-12-04` |
+| 日期時間 | `YYYY-MM-DD HH:mm:ss` | `2026-10-14 09:13:00` |
+
+- 空值：日期回空字串，日期時間回 `—`。
+- **不要**用「2026年12月4日」「上午12:00」「12/04/2026」「2026-12-04T09:13:00Z」等任何其他寫法。
+- `utils/time.ts` 出口：`formatBeijingDate(value)`（日期精度）、`formatBeijingDateTime(value)`（時間精度）、`beijingDayStart(str)`（日期篩選轉 UTC 當天 00:00）、`addBeijingDays(str, n)`、`beijingParts(value)`（自組字串時用）。
+- Element Plus 日期篩選 `value-format="YYYY-MM-DD"`；需要日期時間輸入用 `type="datetime"` + `format="YYYY-MM-DD HH:mm:ss"`，送入前用 `utils/time.ts` 轉 ISO。
+
+---
+
 ## 組件風格（Element Plus 定制）
 
 - **圓角**：卡片 / 輸入框 / 按鈕 8px，標籤等小元素 6px
@@ -112,10 +129,11 @@
 | 場景 | 圖表類型 | 要點 |
 |------|---------|------|
 | 薪酬 / 工數月度趨勢 | 折線圖 | 多序列用區分色，20% 透明度填充 |
-| 各地盤支出對比 | 柱狀圖 | 降序排列 + 柱頂數值標籤 |
-| 支出分類佔比 | 環形圖 | 中心放總計，限 5-8 類 |
+| 各地盤支出對比 | 橫向柱狀圖 | 降序排列（未指定壓最後）+ 柱右數值標籤；超過 10 條合併「其他（N 個）」 |
+| 支出分類佔比 | 環形圖 | Top 7 + 其他，中心放 HKD 總計；固定 8 色板 |
 
-- 圖表庫統一使用 **ECharts**（已列入 tech-stack.md），不引入第二個圖表庫
+- 圖表庫統一使用 **ECharts**（已列入 tech-stack.md），不引入第二個圖表庫；一律經 `AppChart.vue` 包裝（自適應容器 + resize），頁面不直接 `echarts.init`
+- 儀表盤趨勢：近 12 個月折線，`smooth` + 20% 面積；色板 `#1D5BBF` `#2E73E8` `#5B9BF0` `#8FBDF6` `#B7D2FA` `#D3E3FC` `#E8F0FC` `#9CA3AF`
 - 色盲無障礙：趨勢線附加圖案區分，關鍵圖表提供數據表下載
 
 ---

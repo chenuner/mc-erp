@@ -18,6 +18,9 @@ public static class SystemEndpoints
         // 假期日曆
         group.MapHolidayEndpoints();
 
+        // 匯率（只讀 + 手動同步/回填）
+        group.MapExchangeRateEndpoints();
+
         // SysDictGroup CRUD
         group.MapGet("/dict-groups", ListSysDictGroupsAsync).RequireAuthorization();
         group.MapPost("/dict-groups", CreateSysDictGroupAsync).RequireAuthorization("admin");

@@ -32,6 +32,8 @@ public static class AccountingEndpoints
         });
         group.MapPost("/receipts/{id:guid}/image", async (Guid id, IFormFile file, ReceiptService service) =>
             TypedResults.Ok(ReceiptResponse.From(await service.AttachImageAsync(id, file)))).DisableAntiforgery();
+        group.MapGet("/stats/spending", async (string? month, ReceiptService service) =>
+            TypedResults.Ok(await service.GetSpendingStatsAsync(month)));
         group.MapGet("/receipts/export", async (ReceiptService service, Guid? documentTypeDictId, Guid? type,
             Guid? siteCategoryDictId, DateOnly? start, DateOnly? end, bool includeDescendants = true) =>
         {
@@ -82,20 +84,23 @@ public sealed record RecognizeResponse(ReceiptResponse Receipt, OcrSuggestion Fi
 public sealed record ReceiptListResponse(Guid Id, Guid Version, Guid? FileItemId, string? FileName, string? Md5,
     long? SizeBytes, Guid DocumentTypeDictId,
     Guid Type, Guid? SiteCategoryDictId,
-    DateOnly? ReceiptDate, decimal? Amount, string? CurrencyCode, string? MerchantName,
+    DateOnly? ReceiptDate, decimal? Amount, string? CurrencyCode, decimal? HkdAmount, decimal? ExchangeRate,
+    DateOnly? ExchangeRateDate, string? MerchantName,
     string? InvoiceNumber, string? Remark, string OcrStatus, string? OcrError)
 {
     public static ReceiptListResponse From(ReceiptListItem item) => new(item.Id, item.Version,
         item.FileItemId, item.FileName, item.Md5, item.SizeBytes,
         item.DocumentTypeDictId, item.Type,
         item.SiteCategoryDictId, item.ReceiptDate, item.Amount, item.CurrencyCode,
+        item.HkdAmount, item.ExchangeRate, item.ExchangeRateDate,
         item.MerchantName, item.InvoiceNumber, item.Remark, item.OcrStatus, item.OcrError);
 }
 
 public sealed record ReceiptResponse(Guid Id, Guid Version, Guid? FileItemId, string? FileName, string? Md5,
     long? SizeBytes, Guid DocumentTypeDictId,
     Guid Type, Guid? SiteCategoryDictId,
-    DateOnly? ReceiptDate, decimal? Amount, string? CurrencyCode, string? MerchantName,
+    DateOnly? ReceiptDate, decimal? Amount, string? CurrencyCode, decimal? HkdAmount, decimal? ExchangeRate,
+    DateOnly? ExchangeRateDate, string? MerchantName,
     string? InvoiceNumber, string? Remark, string OcrStatus, string? OcrError,
     string? OcrText, OcrSuggestion? OcrResult)
 {
@@ -103,6 +108,7 @@ public sealed record ReceiptResponse(Guid Id, Guid Version, Guid? FileItemId, st
         detail.FileItemId, detail.FileName, detail.Md5, detail.SizeBytes,
         detail.DocumentTypeDictId, detail.Type,
         detail.SiteCategoryDictId, detail.ReceiptDate, detail.Amount, detail.CurrencyCode,
+        detail.HkdAmount, detail.ExchangeRate, detail.ExchangeRateDate,
         detail.MerchantName, detail.InvoiceNumber, detail.Remark, detail.OcrStatus, detail.OcrError,
         detail.OcrText, ReadSuggestion(detail.OcrResultJson));
 

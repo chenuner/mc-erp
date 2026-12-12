@@ -48,6 +48,7 @@
 | IHttpClientFactory | ✅ 已採納 | 調用外部考勤接口，由基礎設施層統一管理 CancellationToken |
 | OCR 服務（外部） | ✅ 已採納 | Azure Document Intelligence 收據 / 發票識別，接口抽象為 `IOcrService` |
 | Azure.AI.DocumentIntelligence | ✅ 已採納 | 官方 C# SDK 1.0.0，API 2024-11-30；收據及發票預建模型 |
+| 匯率服務（外部） | ✅ 已採納 | Frankfurter ECB v2（`https://api.frankfurter.dev/v2/providers/ecb`），免費、無 key；ECB 每個工作日約 16:00 CET 發布；只取 CNY / USD 對 HKD，不自建匯率庫、不引入第三方匯率包 |
 | 本地文件存儲 | ✅ 已採納 | MVP 階段文件存本地磁盤，抽象為 `IFileStorage` 接口，未來換對象存儲只需改 DI |
 
 ### 日誌

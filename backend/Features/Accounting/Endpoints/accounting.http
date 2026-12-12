@@ -6,6 +6,10 @@
 GET {{baseUrl}}/api/accounting/status
 Authorization: Bearer {{token}}
 
+### Workspace spending stats (admin only; month defaults to the Hong Kong current month)
+GET {{baseUrl}}/api/accounting/stats/spending?month=2026-12
+Authorization: Bearer {{token}}
+
 ### All matching receipts, dates inclusive
 GET {{baseUrl}}/api/accounting/receipts?start=2026-01-01&end=2026-12-31&page=1&pageSize=20
 Authorization: Bearer {{token}}

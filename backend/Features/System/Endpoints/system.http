@@ -131,3 +131,38 @@ Content-Type: application/json
     "LogoFileId": "{{logoFileId}}"
   }
 }
+
+### 匯率列表（預設最近 30 天，可篩幣別；只讀）
+GET {{baseUrl}}/api/system/exchange-rates?from=2026-12-01&to=2026-12-12
+Authorization: Bearer {{token}}
+
+### 匯率列表：只看美元
+GET {{baseUrl}}/api/system/exchange-rates?currency=USD
+Authorization: Bearer {{token}}
+
+### 手動同步指定區間（只補缺少的日期，不覆蓋已有）
+POST {{baseUrl}}/api/system/exchange-rates/sync
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "from": "2026-12-01",
+  "to": "2026-12-12"
+}
+
+### 回填：所有待補票據
+POST {{baseUrl}}/api/system/exchange-rates/backfill
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{}
+
+### 回填：指定票據日期區間
+POST {{baseUrl}}/api/system/exchange-rates/backfill
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "from": "2026-11-01",
+  "to": "2026-11-30"
+}

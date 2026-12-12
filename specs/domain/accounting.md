@@ -18,6 +18,8 @@
 - `Receipt.SiteCategoryDictId` 引用 `AccountingSiteCategory` 字典（顯示名「地盤分類」），是票據唯一的地盤歸屬，同時決定導出 ZIP 的頂層目錄；考勤的打卡明細也用同一份名單（`AttendanceRecord.SiteDictId`），**會計與考勤共用一個地盤分組**，不再各自維護。
 - `DocumentTypeDictId` 引用 `AccountingDocumentType`（receipt / invoice）。支出分類由 `Receipt.Type` 持有（`Accounting` 字典），沒有原圖也可保存；有原圖時同步寫入 `FileItem.Type`，供文件模組按分類展示。
 - 金額 decimal(18,2)，票據日期 DateOnly；發票金額取 InvoiceTotal，不取可能含歷史欠款的 AmountDue，也不自動視為已付款。
+- **金額一律另存港元**：保存票據時後端自動折算，`HkdAmount` / `ExchangeRate` / `ExchangeRateDate` 三欄隨票據保存。HKD 票據直接 `HkdAmount = Amount`、`ExchangeRate = 1`；其他幣種先查本地 `sys_exchange_rates`（7 天內可用），不夠新才打 Frankfurter（ECB）。匯率取「香港時間票據日或之前最近的交易日」，週末／假日沿用前一交易日，`ExchangeRateDate` 存實際交易日。
+- 折算失敗（斷網、幣種查不到）**不擋保存**：三欄留空、後端記 Warning；到「系統設置 → 基礎數據 → 匯率管理」按「回填歷史票據」補齊。待補的定義是「有金額、有幣種，但 `HkdAmount` 為空」；回填不改 `Version`，不會讓別人手上的票據版本失效。
 - 分類的停用與層級規則（上級停用→下級不可選、篩選含下級）見 [system-dict.md](system-dict.md)。
 
 ---
@@ -42,3 +44,15 @@
 - ZIP 文件夾用字典完整路徑（`沙田地盤 / 一樓 / 支出分類`），多層字典的同名下級不會擠進同一個文件夾；字典項找不到時退回票據上保存的名稱快照。MD5 僅作核對，不是文件地址或唯一鍵。
 - ZIP 使用臨時文件，預設上限 5000 張 / 250 MB 原圖，完成或失敗後清理；第一版單圖上限 4 MB，與 Azure F0 相容。
 - 單張原圖缺失（資料庫有記錄但磁盤檔案不在、或文件記錄已刪）只跳過該張，記 warning，並在 ZIP 根目錄附 `manifest.txt` 列出缺檔路徑與張數；只有**全部**都缺才報「票據原圖全部不存在，無法提取」。不允許一張壞圖讓整份導出 500。
+
+---
+
+## 工作台統計口徑
+
+- 端點 `GET /api/accounting/stats/spending?month=YYYY-MM`（僅 Admin，`month` 缺省為香港當月，格式不對回 400）。
+- 金額（合計、每日、分類、地盤、趨勢、上月）只算 `HkdAmount` 非空（已折算成港元）的票據，按 `ReceiptDate` 落在區間內；未折算的票據不計金額。
+- 當月合計、張數、逐日合計（整月每天補零，方便直接畫日曆）、上月同口徑合計（`previousMonthTotalHkd`，上月沒有數據時回 null）。`receiptCount` 是當月**全部**票據張數（含未折算），所以它和金額不是同一個口徑；`pendingRateCount` 是「金額和幣種都填了、但還沒折算成港元」的張數，只填金額沒填幣種的不算進來（那種要回去補幣種）。
+- 趨勢固定為當前查看月份往前 12 個月（含當月），缺月補零。
+- 分類排行按支出分類（`type`）分組，後端回全部分類並算好 `share`（佔當月金額的比例，0–1、4 位小數）；前端取 Top 7，其餘合併成「其他」只為畫環形，不打回後端。
+- 地盤排行按地盤分類（`siteCategoryDictId`）分組，未指定地盤的票據合成 `dictId = null`；前端最多畫 10 條、超出合併成「其他（N 個地盤）」，`dictId = null` 永遠壓最後。注意不是 `documentTypeDictId`（那是票據類型）。
+- 金額一律港元、兩位小數；前端不做二次匯率換算。

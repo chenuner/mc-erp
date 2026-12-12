@@ -1,6 +1,8 @@
 using System.ClientModel.Primitives;
+using System.Net;
 using System.Text.Json;
 using Azure.AI.DocumentIntelligence;
+using MC.Erp.Common.Infrastructure.ExchangeRates;
 using MC.Erp.Common.Infrastructure.Ocr;
 using MC.Erp.Features.Accounting.Endpoints;
 using MC.Erp.Features.Accounting.Entities;
@@ -135,7 +137,7 @@ Check(ReceiptService.SuggestCategory(receipt with { ReceiptType = new OcrField<s
 // 回應只帶票據欄位：新資料存識別建議、可原樣回傳；舊的 Azure 原始 JSON 不回前端；字典名稱由前端按 id 映射
 ReceiptDetail StoredDetail(string json) => new(Guid.NewGuid(), Guid.NewGuid(), null, null, null, null, null,
     Guid.NewGuid(), Guid.NewGuid(), null,
-    new DateOnly(2026, 11, 18), 1234.50m, "HKD", "陳記", "INV-1", "備註", "Succeeded", null,
+    new DateOnly(2026, 11, 18), 1234.50m, "HKD", 1234.50m, 1m, new DateOnly(2026, 11, 18), "陳記", "INV-1", "備註", "Succeeded", null,
     "整段原文", json);
 var storedResponse = ReceiptResponse.From(StoredDetail(JsonSerializer.Serialize(new OcrSuggestion(
     new OcrField<string?>("陳記", 0.93f), new OcrField<DateOnly?>(new DateOnly(2026, 11, 18), 0.91f),
@@ -146,10 +148,11 @@ Check(storedResponse.OcrResult?.ReviewFields.Contains("amount") == true, "Stored
 // 列表回應的型別本身不含 OCR 原文和識別建議：序列化後連 key 都不該出現
 var listedJson = JsonSerializer.Serialize(ReceiptListResponse.From(new ReceiptListItem(Guid.NewGuid(), Guid.NewGuid(),
     null, null, null, null, null, Guid.NewGuid(), Guid.NewGuid(), null,
-    new DateOnly(2026, 11, 18), 1234.50m, "HKD", null, null, null, "Succeeded", null)),
+    new DateOnly(2026, 11, 18), 1234.50m, "HKD", 1234.50m, 1m, new DateOnly(2026, 11, 18), null, null, null, "Succeeded", null)),
     new JsonSerializerOptions(JsonSerializerDefaults.Web));
 Check(!listedJson.Contains("ocrText") && !listedJson.Contains("ocrResult"), "List response has no OCR fields");
 Check(listedJson.Contains("\"ocrStatus\":\"Succeeded\"", StringComparison.Ordinal), "List still carries receipt fields");
+Check(listedJson.Contains("\"hkdAmount\":1234.50", StringComparison.Ordinal), "List carries HKD amount");
 Check(ReceiptResponse.From(StoredDetail("""
 {"apiVersion":"2024-11-30","modelId":"prebuilt-receipt","documents":[]}
 """)).OcrResult == null, "Legacy Azure payload is not returned to the client");
@@ -181,5 +184,58 @@ Check(SystemSettingLogic.ResolveLabel(null, "公司中文名") == "公司中文�
 Check(SystemSettingLogic.ResolveLabel("自訂", "公司中文名") == "自訂", "db label wins");
 Check(SettingDefinitions.All.Count == 8 && SettingDefinitions.ByKey["LogoFileId"].FileCode == "logo", "8 definitions and logo code");
 Check(SystemSettingLogic.ImageSizeAllowed(4 * 1024 * 1024) && !SystemSettingLogic.ImageSizeAllowed(4 * 1024 * 1024 + 1), "image limit is 4MB");
+// 港元折算純規則
+Check(ExchangeRateRules.FromApiRate(0.8529m) == 1.17247040m, "API rate inverted to HKD per unit");
+Check(ExchangeRateRules.ToHkd(1000m, 1.17247025m) == 1172.47m, "CNY amount converted to HKD");
+Check(ExchangeRateRules.ToHkd(1m, 1.005m) == 1.00m, "Midpoint rounds to even (1.005 -> 1.00)");
+Check(ExchangeRateRules.ToHkd(1m, 1.015m) == 1.02m, "Midpoint rounds to even (1.015 -> 1.02)");
+Check(ExchangeRateRules.IsUsable(new DateOnly(2026, 12, 12), new DateOnly(2026, 12, 12)), "Same-day rate usable");
+Check(ExchangeRateRules.IsUsable(new DateOnly(2026, 12, 12), new DateOnly(2026, 12, 5)), "7 days old still usable");
+Check(!ExchangeRateRules.IsUsable(new DateOnly(2026, 12, 12), new DateOnly(2026, 12, 4)), "8 days old is stale");
+Check(!ExchangeRateRules.IsUsable(new DateOnly(2026, 12, 12), new DateOnly(2026, 12, 13)), "Future rate rejected");
+Check(ExchangeRateRules.ResolveDate(null, new DateTime(2026, 12, 12, 15, 0, 0, DateTimeKind.Utc)) == new DateOnly(2026, 12, 12), "HK date same day before 16:00 UTC");
+Check(ExchangeRateRules.ResolveDate(null, new DateTime(2026, 12, 12, 17, 0, 0, DateTimeKind.Utc)) == new DateOnly(2026, 12, 13), "HK date rolls over after 16:00 UTC");
+Check(ExchangeRateRules.ResolveDate(new DateOnly(2030, 1, 1), new DateTime(2026, 12, 12, 0, 0, 0, DateTimeKind.Utc)) == new DateOnly(2026, 12, 12),
+    "Future receipt date falls back to today");
+Check(ExchangeRateRules.IsHkd(" hkd ") && !ExchangeRateRules.IsHkd("cny") && !ExchangeRateRules.IsHkd(null), "HKD detection");
+Throws(() => ExchangeRateRules.FromApiRate(0m), "zero API rate rejected");
+// Frankfurter（ECB）回應解析
+var quotes = FrankfurterClient.Parse("""
+[{"date":"2026-12-11","base":"HKD","quote":"CNY","rate":0.91057},
+ {"date":"2026-12-11","base":"HKD","quote":"USD","rate":0.12828}]
+""");
+Check(quotes.Count == 2 && quotes[0].Currency == "CNY" && quotes[0].Date == new DateOnly(2026, 12, 11), "quote rows parsed");
+Check(quotes[1].Rate == 0.12828m, "raw API rate kept");
+Check(FrankfurterClient.Parse("[]").Count == 0, "empty array parses");
+Check(FrankfurterClient.Parse("""
+[{"date":"2026-12-11","base":"HKD","quote":"CNY","rate":0}]
+""").Count == 0, "non-positive rate dropped");
+using (var failing = new HttpClient(new StubHandler(HttpStatusCode.InternalServerError))
+    { BaseAddress = new Uri(FrankfurterClient.BaseAddress) })
+{
+    try
+    {
+        await new FrankfurterClient(failing).GetDayAsync(["USD"], new DateOnly(2026, 12, 11));
+        throw new InvalidOperationException("HTTP 500 must surface as HttpRequestException");
+    }
+    catch (HttpRequestException) { checks++; }
+}
+// 儀表盤月份解析：缺省用香港當月；格式錯、未來月、太早的月都要拒
+var statsToday = new DateOnly(2026, 12, 12);
+Check(SpendingMonth.TryParse(null, statsToday, out var defStart, out var defEnd, out _), "null month = current");
+Check(defStart == new DateOnly(2026, 12, 1) && defEnd == new DateOnly(2026, 12, 31), "current month range");
+Check(SpendingMonth.TryParse("2026-02", statsToday, out var febStart, out var febEnd, out _)
+    && febStart == new DateOnly(2026, 2, 1) && febEnd == new DateOnly(2026, 2, 28), "feb 28 range");
+Check(!SpendingMonth.TryParse("2026-1", statsToday, out _, out _, out var fmtError) && fmtError == "月份格式不正確", "bad format rejected");
+Check(!SpendingMonth.TryParse("2027-01", statsToday, out _, out _, out var futureError) && futureError == "月份不能晚於當月", "future month rejected");
+Check(!SpendingMonth.TryParse("1999-12", statsToday, out _, out _, out var oldError) && oldError == "月份不能早於 2000-01", "too old rejected");
+Check(SpendingMonth.TrendStart(new DateOnly(2026, 1, 1)) == new DateOnly(2025, 2, 1), "trend start across year");
+Check(SpendingMonth.TrendStart(new DateOnly(2026, 12, 1)) == new DateOnly(2026, 1, 1), "trend start same year");
 Console.WriteLine($"PASS: {checks} accounting checks (no Azure calls)");
 if (args.Contains("--integration")) await IntegrationChecks.RunAsync();
+
+sealed class StubHandler(HttpStatusCode status) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        => Task.FromResult(new HttpResponseMessage(status));
+}

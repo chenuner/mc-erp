@@ -15,7 +15,7 @@
 | 欄位 | 型別 | 必填 | 說明 |
 |------|------|------|------|
 | `SiteCategoryDictId` | `Guid` | 是 | `AccountingSiteCategory` 字典項 |
-| `EventAt` | `DateTime?` | 否 | 事發時間，存 UTC；前端按本地顯示 |
+| `EventAt` | `DateTime?` | 否 | 事發時間，存 UTC（`timestamptz`）；前端一律按北京時間顯示 `YYYY-MM-DD HH:mm:ss`（見 `specs/design-system.md`） |
 | `BeforeAt` / `AfterAt` | `DateTime?` | 否 | 預留，本版 UI 不顯示；PUT 原樣帶回 |
 | `BeforePhotoId` / `AfterPhotoId` | `Guid?` | 否 | `FileItem`；可同時為 null |
 | `Remark` | `string?` | 否 | ≤2000 字；空白存 null |
