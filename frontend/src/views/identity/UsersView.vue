@@ -2,6 +2,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import AppIcon from '@/components/AppIcon.vue'
+import AppPagination from '@/components/AppPagination.vue'
 import { createUser, deleteUser, listUsers, updateUser, type UserDto } from '@/api/identity'
 
 const loading = ref(false)
@@ -43,6 +44,11 @@ async function fetchUsers() {
   } finally {
     loading.value = false
   }
+}
+
+function changePageSize() {
+  query.page = 1
+  void fetchUsers()
 }
 
 function openCreate() {
@@ -168,17 +174,13 @@ onMounted(fetchUsers)
         </template>
       </el-table>
 
-      <div class="pager">
-        <el-pagination
-          v-model:current-page="query.page"
-          v-model:page-size="query.pageSize"
-          :total="total"
-          :page-sizes="[10, 20, 50]"
-          layout="total, sizes, prev, pager, next"
-          @current-change="fetchUsers"
-          @size-change="fetchUsers"
-        />
-      </div>
+      <AppPagination
+        v-model:current-page="query.page"
+        v-model:page-size="query.pageSize"
+        :total="total"
+        @current-change="fetchUsers"
+        @size-change="changePageSize"
+      />
     </div>
 
     <!-- 新建用戶 -->
@@ -226,12 +228,6 @@ onMounted(fetchUsers)
 
 .table-card {
   padding: 8px 0 0;
-}
-
-.pager {
-  display: flex;
-  justify-content: flex-end;
-  padding: 12px 16px;
 }
 
 /* 工具提示要包一層，禁用的按鈕本身不接收滑鼠事件 */

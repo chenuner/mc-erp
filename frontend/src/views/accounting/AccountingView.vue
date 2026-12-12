@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElLoading, ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import AppIcon from '@/components/AppIcon.vue'
+import AppPagination from '@/components/AppPagination.vue'
 import ImageCropDialog from '@/components/ImageCropDialog.vue'
 import DictTreeSelect from '@/components/DictTreeSelect.vue'
 import { MAX_UPLOAD_BYTES } from '@/utils/imageCompress'
@@ -476,7 +477,8 @@ onBeforeUnmount(revokeImage)
         <el-table-column label="原圖" width="110"><template #default="{ row }"><el-tag :type="!row.fileItemId ? 'info' : row.ocrStatus === 'Failed' ? 'danger' : row.ocrStatus === 'Succeeded' ? 'success' : 'warning'">{{ !row.fileItemId ? '無原圖' : statusNames[row.ocrStatus] || row.ocrStatus }}</el-tag></template></el-table-column>
         <el-table-column label="操作" width="130" fixed="right"><template #default="{ row }"><el-button link type="primary" :disabled="busy" @click="openDetail(row)">查看</el-button><el-button link type="danger" :disabled="busy" @click="removeReceipt(row)">刪除</el-button></template></el-table-column>
       </el-table>
-      <el-pagination v-model:current-page="page" v-model:page-size="pageSize" :total="total" :page-sizes="[20, 50, 100]" layout="prev, pager, next, sizes" @current-change="load()" @size-change="load(true)" />
+      <AppPagination v-model:current-page="page" v-model:page-size="pageSize" :total="total"
+        @current-change="load()" @size-change="load(true)" />
     </section>
 
     <el-dialog v-model="detailVisible" :title="selected ? '票據資料' : '新增票據'" width="min(1000px, calc(100vw - 32px))" :close-on-click-modal="!busy" :show-close="!busy" :close-on-press-escape="!busy" @closed="revokeImage">
@@ -582,7 +584,7 @@ onBeforeUnmount(revokeImage)
 .export-hint { margin: 0; font-size: 12px; line-height: 1.6; color: var(--el-text-color-secondary); }
 .results { background: var(--el-bg-color); border-top: 1px solid var(--el-border-color); min-width: 0; }
 .result-heading { padding: 12px 16px; }
-.el-pagination { padding: 16px 0; justify-content: flex-end; flex-wrap: wrap; }
+
 /* 合計行樣式在 styles/index.css 的 .mc-table-summary（和薪酬表共用） */
 .number, .md5 { font-variant-numeric: tabular-nums; }
 .file-input { display: none; }

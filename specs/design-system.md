@@ -80,6 +80,7 @@
 - **圓角**：卡片 / 輸入框 / 按鈕 8px，標籤等小元素 6px
 - **卡片**：1px 邊框（`#E5E7EB`）+ 輕投影；hover 陰影加深 + 微上浮，過渡 200ms
 - **表格**：斑馬紋、行 hover 高亮、固定表頭、列寬可配置；數據密集表必須帶篩選
+- **分頁**：一律用 `frontend/src/components/AppPagination.vue`，不要直接寫 `el-pagination`；預設每頁 `[20, 50, 100]`，版式固定 `total, prev, pager, next, sizes`，換頁/換每頁條數用 `@current-change` / `@size-change`
 - **按鈕**：主操作工程藍；危險操作（刪除、月結）紅色 + 二次確認對話框
 - **表單**：Element Plus 內置校驗規則，即時反饋；輸入框必須有 label，禁止純佔位符
 - **裁剪對話框**：打開就自動框住紙張內容（`utils/receiptDetect.ts` 按紙面亮度 + 筆畫鄰居關係推算），toolbar 留「自動框選」可重試；框一定落在畫布內，不留白邊
