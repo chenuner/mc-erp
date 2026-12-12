@@ -34,6 +34,49 @@ public sealed class ReceiptService(ReceiptRepository repo, FileService files, Sy
         ReceiptFilter filter, int page, int pageSize, CancellationToken ct = default)
         => await repo.ListAsync(await ExpandFilterAsync(filter, ct), page, pageSize);
 
+    /// <summary>
+    /// 工作台支出統計。月份缺省用香港當月；日曆補齊整月、趨勢補齊 12 個月，
+    /// 讓前端不用自己補零，也不會因為某個月沒有票據就把格數算錯。
+    /// </summary>
+    public async Task<SpendingStatsDto> GetSpendingStatsAsync(string? month, CancellationToken ct = default)
+    {
+        var today = ExchangeRateRules.HkToday(DateTime.UtcNow);
+        if (!SpendingMonth.TryParse(month, today, out var start, out var end, out var error))
+            throw new InvalidOperationException(error!);
+        var trendStart = SpendingMonth.TrendStart(start);
+        var aggregates = await repo.SpendingStatsAsync(start, end, trendStart, start.AddMonths(-1), start.AddDays(-1));
+
+        var dailyByDate = aggregates.Daily.ToDictionary(item => item.Date);
+        var daily = Enumerable.Range(0, end.DayNumber - start.DayNumber + 1)
+            .Select(offset => start.AddDays(offset))
+            .Select(day => dailyByDate.GetValueOrDefault(day, new DailySpend(day, 0m, 0)))
+            .ToList();
+
+        var trendByMonth = aggregates.Trend.ToDictionary(item => item.Month);
+        var monthlyTrend = Enumerable.Range(0, 12)
+            .Select(offset => trendStart.AddMonths(offset))
+            .Select(first => $"{first.Year:D4}-{first.Month:D2}")
+            .Select(label => trendByMonth.GetValueOrDefault(label, new MonthlySpend(label, 0m)))
+            .ToList();
+
+        var total = decimal.Round(aggregates.TotalHkd, 2, MidpointRounding.ToEven);
+        // 佔比按「已四捨五入的合計」算，展示加總才對得上；合計為 0 時不給佔比
+        var categories = aggregates.Categories
+            .Select(item => new CategorySpend(item.DictId, item.Name, decimal.Round(item.Total, 2, MidpointRounding.ToEven),
+                item.Count, total == 0m ? 0m : Math.Round(item.Total / aggregates.TotalHkd, 4, MidpointRounding.ToEven)))
+            .OrderByDescending(item => item.TotalHkd).ThenBy(item => item.Name, StringComparer.Ordinal)
+            .ToList();
+        var sites = aggregates.Sites
+            .Select(item => new SiteSpend(item.DictId, item.Name, decimal.Round(item.Total, 2, MidpointRounding.ToEven), item.Count))
+            .OrderByDescending(item => item.TotalHkd).ThenBy(item => item.Name, StringComparer.Ordinal)
+            .ToList();
+
+        return new SpendingStatsDto($"{start.Year:D4}-{start.Month:D2}", start, end, total,
+            aggregates.ReceiptCount, aggregates.PendingRateCount, aggregates.PreviousMonthTotalHkd is { } previous
+                ? decimal.Round(previous, 2, MidpointRounding.ToEven)
+                : null,
+            daily, monthlyTrend, categories, sites);
+    }
     /// <summary>詳情：只投影需要的欄位，打開詳情才拉 OCR 原文。</summary>
     public async Task<ReceiptDetail> FindAsync(Guid id) => await repo.FindDetailAsync(id) ?? throw new KeyNotFoundException("票據不存在");
 

@@ -1,5 +1,6 @@
 using MC.Erp.Data;
 using MC.Erp.Features.Accounting.Entities;
+using MC.Erp.Features.Accounting.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace MC.Erp.Features.Accounting.Repositories;
@@ -111,6 +112,74 @@ public sealed class ReceiptRepository(ErpDbContext db, IHttpContextAccessor cont
         return (items, total, new ReceiptTotals(amounts, missingAmount));
     }
 
+    /// <summary>
+    /// 工作台統計：本月、近 12 個月、上月與待補匯率各一次聚合。只統計有日期的票據，
+    /// 金額一律用保存時寫下的港元折算值（HkdAmount），不同幣種不會混加。
+    /// </summary>
+    public async Task<SpendingAggregates> SpendingStatsAsync(DateOnly monthStart, DateOnly monthEnd,
+        DateOnly trendStart, DateOnly previousStart, DateOnly previousEnd)
+    {
+        var inMonth = db.Receipts.AsNoTracking()
+            .Where(receipt => receipt.ReceiptDate >= monthStart && receipt.ReceiptDate <= monthEnd);
+        var withHkd = inMonth.Where(receipt => receipt.HkdAmount != null);
+
+        var total = await withHkd.SumAsync(receipt => receipt.HkdAmount) ?? 0m;
+        var receiptCount = await inMonth.CountAsync();
+        // 是「金額和幣種都填了、但折算還沒成」：只填金額沒填幣種的不算，那種要回去補幣種
+        var pendingRateCount = await inMonth.CountAsync(receipt => receipt.Amount != null
+            && receipt.CurrencyCode != null && receipt.HkdAmount == null);
+
+        var daily = await withHkd.GroupBy(receipt => receipt.ReceiptDate!.Value)
+            .Select(group => new DailySpend(group.Key, group.Sum(receipt => receipt.HkdAmount) ?? 0m, group.Count()))
+            .ToListAsync(Token);
+
+        var categories = await withHkd.GroupBy(receipt => receipt.Type)
+            .Select(group => new
+            {
+                DictId = group.Key,
+                Total = group.Sum(receipt => receipt.HkdAmount) ?? 0m,
+                Count = group.Count()
+            }).ToListAsync(Token);
+        var categoryNames = await DictLabelsAsync(categories.Select(item => (Guid?)item.DictId));
+
+        var sites = await withHkd.GroupBy(receipt => receipt.SiteCategoryDictId)
+            .Select(group => new
+            {
+                DictId = group.Key,
+                Total = group.Sum(receipt => receipt.HkdAmount) ?? 0m,
+                Count = group.Count()
+            }).ToListAsync(Token);
+        var siteNames = await DictLabelsAsync(sites.Select(item => item.DictId));
+
+        var trend = await db.Receipts.AsNoTracking()
+            .Where(receipt => receipt.HkdAmount != null && receipt.ReceiptDate >= trendStart && receipt.ReceiptDate <= monthEnd)
+            .GroupBy(receipt => new { receipt.ReceiptDate!.Value.Year, receipt.ReceiptDate!.Value.Month })
+            .Select(group => new { group.Key.Year, group.Key.Month, Total = group.Sum(receipt => receipt.HkdAmount) ?? 0m })
+            .ToListAsync(Token);
+
+        var previousTotals = await db.Receipts.AsNoTracking()
+            .Where(receipt => receipt.HkdAmount != null && receipt.ReceiptDate >= previousStart && receipt.ReceiptDate <= previousEnd)
+            .Select(receipt => receipt.HkdAmount).ToListAsync(Token);
+
+        return new SpendingAggregates(
+            daily,
+            trend.Select(item => new MonthlySpend($"{item.Year:D4}-{item.Month:D2}", item.Total)).ToList(),
+            categories.Select(item => (item.DictId, categoryNames.GetValueOrDefault(item.DictId, "未分類"), item.Total, item.Count)).ToList(),
+            sites.Select(item => (item.DictId, item.DictId is null ? "未指定" : siteNames.GetValueOrDefault(item.DictId.Value, "未分類"),
+                item.Total, item.Count)).ToList(),
+            total, receiptCount, pendingRateCount,
+            previousTotals.Count == 0 ? null : previousTotals.Sum(amount => amount!.Value));
+    }
+
+    /// <summary>字典名稱一次查回來；票據只存分類 id，聚合結果不帶導航屬性，名稱在這裡補。</summary>
+    private async Task<Dictionary<Guid, string>> DictLabelsAsync(IEnumerable<Guid?> ids)
+    {
+        var wanted = ids.Where(id => id != null).Select(id => id!.Value).Distinct().ToList();
+        return wanted.Count == 0
+            ? []
+            : await db.SysDicts.AsNoTracking().Where(dict => wanted.Contains(dict.Id))
+                .ToDictionaryAsync(dict => dict.Id, dict => dict.Label, Token);
+    }
     /// <summary>導出 ZIP 用：只查目錄名和原圖大小，不整行拉。</summary>
     public Task<List<ReceiptExport>> ExportAsync(ReceiptFilter filter) => Filtered(filter).AsNoTracking()
         .Where(receipt => receipt.FileItemId != null)

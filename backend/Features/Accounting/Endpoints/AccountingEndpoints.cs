@@ -32,6 +32,8 @@ public static class AccountingEndpoints
         });
         group.MapPost("/receipts/{id:guid}/image", async (Guid id, IFormFile file, ReceiptService service) =>
             TypedResults.Ok(ReceiptResponse.From(await service.AttachImageAsync(id, file)))).DisableAntiforgery();
+        group.MapGet("/stats/spending", async (string? month, ReceiptService service) =>
+            TypedResults.Ok(await service.GetSpendingStatsAsync(month)));
         group.MapGet("/receipts/export", async (ReceiptService service, Guid? documentTypeDictId, Guid? type,
             Guid? siteCategoryDictId, DateOnly? start, DateOnly? end, bool includeDescendants = true) =>
         {
