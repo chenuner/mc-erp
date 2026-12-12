@@ -91,7 +91,7 @@ public static class SeedData
         // 共用設定的文件資產字典：Logo／簽名圖／公司章，只建缺項，不改既有項
         var assetTypes = new (string Value, string Label)[]
         {
-            ("logo", "公司 Logo"), ("signature", "公司簽名圖"), ("chop", "公司章")
+            ("logo", "公司 Logo"), ("signature", "簽名圖"), ("chop", "公司章")
         };
         var existingAssets = await db.SysDicts.IgnoreQueryFilters()
             .Where(dict => dict.GroupName == "SystemDocumentAsset").ToListAsync();
@@ -105,7 +105,7 @@ public static class SeedData
             ("CompanyNameZh", "公司中文名", "company"),
             ("CompanyNameEn", "公司英文名", "company"),
             ("LogoFileId", "公司 Logo", "company"),
-            ("SignatureFileId", "公司簽名圖", "company"),
+            ("SignatureFileId", "簽名圖", "company"),
             ("ChopFileId", "公司章", "company"),
             ("VOSignaturePrefix", "VO 上款", "vo"),
             ("VOSignatureCompanyName", "VO 簽名區英文名", "vo"),

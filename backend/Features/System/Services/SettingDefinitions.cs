@@ -17,7 +17,7 @@ public static class SettingDefinitions
         new("CompanyNameZh", "公司中文名", "company", SettingKind.Text, "銘成工程有限公司", 200, null),
         new("CompanyNameEn", "公司英文名", "company", SettingKind.Text, "MSUCCE ENGINEERING CO. LIMITED", 200, null),
         new("LogoFileId", "公司 Logo", "company", SettingKind.File, null, 0, "logo"),
-        new("SignatureFileId", "公司簽名圖", "company", SettingKind.File, null, 0, "signature"),
+        new("SignatureFileId", "簽名圖", "company", SettingKind.File, null, 0, "signature"),
         new("ChopFileId", "公司章", "company", SettingKind.File, null, 0, "chop"),
         new("VOSignaturePrefix", "VO 上款", "vo", SettingKind.Text, "For and on behalf of", 200, null),
         new("VOSignatureCompanyName", "VO 簽名區英文名", "vo", SettingKind.Text, "Msucce Engineering CO., Ltd", 200, null),

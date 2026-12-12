@@ -34,7 +34,7 @@ export const GROUPS: SettingGroupInfo[] = [
       { key: 'CompanyNameZh', label: '公司中文名', groupCode: 'company', kind: 'text', maxLength: 200, fileCode: null },
       { key: 'CompanyNameEn', label: '公司英文名', groupCode: 'company', kind: 'text', maxLength: 200, fileCode: null },
       { key: 'LogoFileId', label: '公司 Logo', groupCode: 'company', kind: 'file', maxLength: 0, fileCode: 'logo' },
-      { key: 'SignatureFileId', label: '公司簽名圖', groupCode: 'company', kind: 'file', maxLength: 0, fileCode: 'signature' },
+      { key: 'SignatureFileId', label: '簽名圖', groupCode: 'company', kind: 'file', maxLength: 0, fileCode: 'signature' },
       { key: 'ChopFileId', label: '公司章', groupCode: 'company', kind: 'file', maxLength: 0, fileCode: 'chop' },
     ],
   },
