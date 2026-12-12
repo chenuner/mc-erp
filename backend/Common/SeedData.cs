@@ -24,7 +24,8 @@ public static class SeedData
             ("AccountingSiteCategory", "地盤分類", 2),
             ("AttendanceCard", "考勤卡圖片", 3),
             ("AttendancePosition", "職位分類", 4),
-            ("AccountingVariationOrder", "變更單據照片", 5)
+            ("AccountingVariationOrder", "變更單據照片", 5),
+            ("SystemDocumentAsset", "系統文件資產", 6)
         };
         var existingGroups = await db.SysDictGroups.ToListAsync();
         foreach (var (code, name, sort) in systemGroups)
@@ -85,6 +86,40 @@ public static class SeedData
                 GroupName = "AccountingVariationOrder", Value = "photo",
                 Label = "變更單據照片", Sort = 1, Enabled = true
             });
+        await db.SaveChangesAsync();
+
+        // 共用設定的文件資產字典：Logo／簽名圖／公司章，只建缺項，不改既有項
+        var assetTypes = new (string Value, string Label)[]
+        {
+            ("logo", "公司 Logo"), ("signature", "公司簽名圖"), ("chop", "公司章")
+        };
+        var existingAssets = await db.SysDicts.IgnoreQueryFilters()
+            .Where(dict => dict.GroupName == "SystemDocumentAsset").ToListAsync();
+        foreach (var (value, label) in assetTypes)
+            if (!existingAssets.Any(dict => dict.Value == value))
+                db.SysDicts.Add(new SysDict { GroupName = "SystemDocumentAsset", Value = value, Label = label, Sort = Array.FindIndex(assetTypes, item => item.Value == value), Enabled = true });
+
+        // 共用設定的 8 個 key：只建缺行、Value 留空，不覆寫管理員已保存的值
+        var settingSeeds = new (string Key, string Label, string GroupCode)[]
+        {
+            ("CompanyNameZh", "公司中文名", "company"),
+            ("CompanyNameEn", "公司英文名", "company"),
+            ("LogoFileId", "公司 Logo", "company"),
+            ("SignatureFileId", "公司簽名圖", "company"),
+            ("ChopFileId", "公司章", "company"),
+            ("VOSignaturePrefix", "VO 上款", "vo"),
+            ("VOSignatureCompanyName", "VO 簽名區英文名", "vo"),
+            ("VOSignatureLabel", "VO 底部標籤", "vo")
+        };
+        var existingKeys = await db.SystemSettings.Select(item => item.Key).ToListAsync();
+        var now = DateTime.UtcNow;
+        foreach (var seed in settingSeeds)
+            if (!existingKeys.Contains(seed.Key))
+                db.SystemSettings.Add(new SystemSetting
+                {
+                    Key = seed.Key, Label = seed.Label, GroupCode = seed.GroupCode,
+                    Value = null, CreatedAt = now, UpdatedAt = now
+                });
         await db.SaveChangesAsync();
 
         if (await db.Users.AnyAsync())

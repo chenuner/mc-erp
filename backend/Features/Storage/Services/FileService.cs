@@ -27,14 +27,14 @@ public sealed class FileService(ErpDbContext db, IFileStorage storage, ICurrentU
     /// 新增一類文件就在這裡加一個分組代碼。
     /// </summary>
     public static readonly string[] FileTypeGroups =
-        ["Accounting", "AccountingDocumentType", "AccountingSiteCategory", "AttendanceCard", "AccountingVariationOrder"];
+        ["Accounting", "AccountingDocumentType", "AccountingSiteCategory", "AttendanceCard", "AccountingVariationOrder", "SystemDocumentAsset"];
 
     /// <summary>按分組篩選的寫法：type=group:Accounting 代表整個分組（分組本身不是字典項，沒有 id）。</summary>
     public const string GroupPrefix = "group:";
 
-    /// <summary>這些分組的文件只給 Admin 看和傳。EF 查詢內不可呼叫，直接寫兩組條件。</summary>
+    /// <summary>這些分組的文件只給 Admin 看和傳。EF 查詢內不可呼叫，直接寫明分組條件。</summary>
     private static bool IsAdminOnlyGroup(string? group) =>
-        group is "Accounting" or "AccountingVariationOrder";
+        group is "Accounting" or "AccountingVariationOrder" or "SystemDocumentAsset";
 
     public async Task<FileItem> 上传Async(Guid type, string originalName, string contentType, long sizeBytes, Stream content, CancellationToken ct = default,
         bool allowDisabledType = false)
@@ -128,7 +128,7 @@ public sealed class FileService(ErpDbContext db, IFileStorage storage, ICurrentU
             .AsNoTracking()
             .Where(f => !f.IsDeleted && (types == null || (f.Type != null && types.Contains(f.Type.Value))))
             .Where(f => user.IsInRole("Admin") || f.TypeDict == null
-                || (f.TypeDict.GroupName != "Accounting" && f.TypeDict.GroupName != "AccountingVariationOrder"));
+                || (f.TypeDict.GroupName != "Accounting" && f.TypeDict.GroupName != "AccountingVariationOrder" && f.TypeDict.GroupName != "SystemDocumentAsset"));
         var total = await query.CountAsync(ct);
         // 批量上傳的時間戳常常相同，加 Id 當次序，分頁才不會重複或漏行
         var items = await query
@@ -169,7 +169,7 @@ public sealed class FileService(ErpDbContext db, IFileStorage storage, ICurrentU
         if (!user.IsInRole("Admin"))
         {
             query = query.Where(f => f.TypeDict == null
-                || (f.TypeDict.GroupName != "Accounting" && f.TypeDict.GroupName != "AccountingVariationOrder"));
+                || (f.TypeDict.GroupName != "Accounting" && f.TypeDict.GroupName != "AccountingVariationOrder" && f.TypeDict.GroupName != "SystemDocumentAsset"));
         }
 
         var file = await query.OrderBy(f => f.CreatedAt).ThenBy(f => f.Id).FirstOrDefaultAsync(ct);

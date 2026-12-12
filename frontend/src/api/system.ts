@@ -164,3 +164,38 @@ export async function updateHoliday(id: string, payload: HolidayRequest): Promis
 export async function deleteHoliday(id: string): Promise<void> {
   await request.delete(`/system/holidays/${id}`)
 }
+
+/** 共用設定值只有兩種：文字，或 SystemDocumentAsset 字典項指向的圖片檔 id。 */
+export const TYPES = ['text', 'file'] as const
+export type SettingKind = (typeof TYPES)[number]
+
+export interface SystemSettingItem {
+  key: string
+  label: string
+  groupCode: string
+  value: string | null
+  kind: SettingKind
+  maxLength: number
+  fileTypeId: string | null
+}
+
+export interface SystemSettingsResponse {
+  settings: SystemSettingItem[]
+}
+
+/** raw 設定：需要看「有沒有真的存過」時用；文字空值原樣回傳，不補預設。 */
+export async function getSystemSettings(): Promise<SystemSettingItem[]> {
+  const data = (await request.get('/system/settings')) as SystemSettingsResponse
+  return data.settings
+}
+
+/** effective 設定：設定頁與列印頁用；文字空值已由後端補預設，圖片不補。 */
+export async function getEffectiveSystemSettings(): Promise<SystemSettingItem[]> {
+  const data = (await request.get('/system/settings/effective')) as SystemSettingsResponse
+  return data.settings
+}
+
+/** PUT 只改有帶的 key；null/空字串代表清除。頁面成功後自行重載 raw 清單。 */
+export async function updateSystemSettings(settings: Record<string, string | null>): Promise<void> {
+  await request.put('/system/settings', { values: settings })
+}

@@ -551,7 +551,7 @@ internal static class IntegrationChecks
                 .Select(item => item.GetProperty("code").GetString()!).ToList();
             Check(typeGroups.Count > 0
                 && typeGroups.All(code => code is "Accounting" or "AccountingDocumentType" or "AccountingSiteCategory"
-                    or "AccountingVariationOrder" or "AttendanceCard"),
+                    or "AccountingVariationOrder" or "AttendanceCard" or "SystemDocumentAsset"),
                 "storage types only expose whitelisted groups");
             var typeDictGroups = storageTypes.GetProperty("dicts").EnumerateArray()
                 .Select(item => item.GetProperty("groupName").GetString()!).Distinct().ToList();
@@ -717,6 +717,8 @@ internal static class IntegrationChecks
                 Check(missingImage.StatusCode == HttpStatusCode.BadRequest, "all originals missing fails the archive");
                 Check((await missingImage.Content.ReadAsStringAsync()).Contains("全部不存在"), "all-missing error explains the cause");
             }
+            // 設定驗證要一個真實的非資產 FileItem：拿票據原圖的檔案 id，才會走到「分類不符」那條分支
+            count += await SystemSettingsChecksAsync(client, first.FileItemId!.Value);
             Console.WriteLine($"PASS: {count} isolated PostgreSQL/API/ZIP checks");
         }
         finally
@@ -730,5 +732,155 @@ internal static class IntegrationChecks
             await drop.ExecuteNonQueryAsync();
             Directory.Delete(temporaryRoot, true);
         }
+    }
+
+    /// <summary>
+    /// 共用設定：8 個 key 的 seed、raw 與 effective 的分別、PUT 只改帶來的 key、
+    /// 圖片的 key／分類／存在性驗證、換圖後舊檔清理、以及三個端點都只給 Admin。
+    /// </summary>
+    private static async Task<int> SystemSettingsChecksAsync(HttpClient client, Guid receiptFileId)
+    {
+        var count = 0;
+        void Check(bool condition, string name)
+        {
+            if (!condition) throw new InvalidOperationException($"API check failed: {name}");
+            count++;
+        }
+
+        async Task<JsonElement> GetJsonAsync(string path)
+        {
+            using var response = await client.GetAsync(path);
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+
+        async Task<JsonElement> PutJsonAsync(string path, object data)
+        {
+            using var response = await client.PutAsJsonAsync(path, data);
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException($"PUT {path}: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+
+        static string? ValueOf(JsonElement settings, string key)
+        {
+            var value = settings.EnumerateArray().Single(item => item.GetProperty("key").GetString() == key)
+                .GetProperty("value");
+            return value.ValueKind == JsonValueKind.Null ? null : value.GetString();
+        }
+
+        Task<JsonElement> SaveSettingsAsync(string key, string? value) =>
+            PutJsonAsync("system/settings", new { values = new Dictionary<string, string?> { [key] = value } });
+
+        var adminToken = client.DefaultRequestHeaders.Authorization?.Parameter
+            ?? throw new InvalidOperationException("System settings checks expect an authenticated client");
+
+        var settings = (await GetJsonAsync("system/settings")).GetProperty("settings");
+        Check(settings.GetArrayLength() == 8, "8 settings seeded");
+        Check(settings.EnumerateArray().All(item => item.GetProperty("label").GetString()!.Length > 0), "labels populated");
+        Check(settings.EnumerateArray().Where(item => item.GetProperty("kind").GetString() == "file")
+            .All(item => item.GetProperty("fileTypeId").ValueKind != JsonValueKind.Null), "file type ids resolved");
+
+        var effective = (await GetJsonAsync("system/settings/effective")).GetProperty("settings");
+        Check(ValueOf(settings, "CompanyNameZh") is null && ValueOf(settings, "VOSignaturePrefix") is null,
+            "raw settings start empty");
+        Check(ValueOf(effective, "CompanyNameZh") == "銘成工程有限公司"
+              && ValueOf(effective, "VOSignatureLabel") == "(Company Chop & Signature)",
+            "effective settings fall back to defaults");
+
+        var saved = (await SaveSettingsAsync("CompanyNameZh", "  銘成測試公司  ")).GetProperty("settings");
+        Check(ValueOf(saved, "CompanyNameZh") == "銘成測試公司", "PUT returns raw list with the trimmed value");
+        Check(ValueOf(saved, "CompanyNameEn") is null, "PUT leaves keys it was not given alone");
+        Check(ValueOf((await GetJsonAsync("system/settings")).GetProperty("settings"), "CompanyNameZh") == "銘成測試公司",
+            "raw settings keep the stored text");
+        Check(ValueOf((await GetJsonAsync("system/settings/effective")).GetProperty("settings"), "CompanyNameZh") == "銘成測試公司",
+            "effective settings prefer the stored text");
+
+        await SaveSettingsAsync("CompanyNameZh", "");
+        Check(ValueOf((await GetJsonAsync("system/settings")).GetProperty("settings"), "CompanyNameZh") is null,
+            "blank text is stored as null");
+        Check(ValueOf((await GetJsonAsync("system/settings/effective")).GetProperty("settings"), "CompanyNameZh") == "銘成工程有限公司",
+            "cleared text falls back to the default");
+
+        using (var unknownKey = await client.PutAsJsonAsync("system/settings", new { values = new { UnknownSetting = "x" } }))
+            Check(unknownKey.StatusCode == HttpStatusCode.BadRequest, "unknown setting key rejected");
+
+        var assets = await GetJsonAsync("system/dicts/group/SystemDocumentAsset");
+        var logoTypeId = assets.EnumerateArray().Single(dict => dict.GetProperty("value").GetString() == "logo")
+            .GetProperty("id").GetGuid();
+        async Task<Guid> UploadAssetAsync(Guid type, byte[] bytes)
+        {
+            using var form = new MultipartFormDataContent();
+            var image = new ByteArrayContent(bytes);
+            image.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+            form.Add(image, "file", "asset.png");
+            using var response = await client.PostAsync($"storage/files?type={type}", form);
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException($"Upload document asset: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+            return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        }
+
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWZkAAAAASUVORK5CYII=");
+        var logoId = await UploadAssetAsync(logoTypeId, png.Concat(new byte[] { 41 }).ToArray());
+        await SaveSettingsAsync("LogoFileId", logoId.ToString());
+        Check(ValueOf((await GetJsonAsync("system/settings")).GetProperty("settings"), "LogoFileId") == logoId.ToString(),
+            "file setting keeps the uploaded file id");
+
+        // 檔案 id 要跟 key 的定義對得上：Logo 的圖不能塞進簽名
+        using (var wrongAsset = await client.PutAsJsonAsync("system/settings",
+                   new { values = new Dictionary<string, string?> { ["SignatureFileId"] = logoId.ToString() } }))
+            Check(wrongAsset.StatusCode == HttpStatusCode.BadRequest, "file id must match its own asset code");
+        // 存在但不是系統文件資產（票據原圖的分類）→ 必須走「分類不符」分支，而不是「圖片不存在」
+        using (var wrongGroup = await client.PutAsJsonAsync("system/settings",
+                   new { values = new Dictionary<string, string?> { ["LogoFileId"] = receiptFileId.ToString() } }))
+        {
+            var body = await wrongGroup.Content.ReadAsStringAsync();
+            Check(wrongGroup.StatusCode == HttpStatusCode.BadRequest && body.Contains("系統文件資產分類"),
+                "existing non-asset file id rejected for group mismatch");
+        }
+        using (var invalidFileId = await client.PutAsJsonAsync("system/settings",
+                   new { values = new Dictionary<string, string?> { ["LogoFileId"] = "not-a-guid" } }))
+            Check(invalidFileId.StatusCode == HttpStatusCode.BadRequest, "malformed file id rejected");
+        using (var missingFile = await client.PutAsJsonAsync("system/settings",
+                   new { values = new Dictionary<string, string?> { ["LogoFileId"] = Guid.NewGuid().ToString() } }))
+            Check(missingFile.StatusCode == HttpStatusCode.BadRequest, "missing file rejected");
+        Check(ValueOf((await GetJsonAsync("system/settings")).GetProperty("settings"), "LogoFileId") == logoId.ToString(),
+            "rejected file ids leave the stored value unchanged");
+
+        var secondLogoId = await UploadAssetAsync(logoTypeId, png.Concat(new byte[] { 43 }).ToArray());
+        await SaveSettingsAsync("LogoFileId", secondLogoId.ToString());
+        Check(ValueOf((await GetJsonAsync("system/settings")).GetProperty("settings"), "LogoFileId") == secondLogoId.ToString(),
+            "logo can be replaced");
+        using (var oldLogo = await client.GetAsync($"storage/files/{logoId}/download"))
+            Check(oldLogo.StatusCode == HttpStatusCode.NotFound, "replaced logo is cleaned up");
+        using (var newLogo = await client.GetAsync($"storage/files/{secondLogoId}/download"))
+            Check(newLogo.StatusCode == HttpStatusCode.OK, "replacement logo is downloadable");
+
+        // 非 Admin（真的登錄的 Worker）三個端點都 403
+        using (var workerLogin = await client.PostAsJsonAsync("identity/login",
+                   new { username = "check-worker", password = "Worker@12345" }))
+        {
+            workerLogin.EnsureSuccessStatusCode();
+            var workerToken = (await workerLogin.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", workerToken);
+        }
+        try
+        {
+            using (var denied = await client.GetAsync("system/settings"))
+                Check(denied.StatusCode == HttpStatusCode.Forbidden, "non-admin cannot read settings");
+            using (var deniedEffective = await client.GetAsync("system/settings/effective"))
+                Check(deniedEffective.StatusCode == HttpStatusCode.Forbidden, "non-admin cannot read effective settings");
+            using (var deniedSave = await client.PutAsJsonAsync("system/settings",
+                       new { values = new Dictionary<string, string?> { ["CompanyNameZh"] = "hijack" } }))
+                Check(deniedSave.StatusCode == HttpStatusCode.Forbidden, "non-admin cannot save settings");
+        }
+        finally
+        {
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+        }
+        Check(ValueOf((await GetJsonAsync("system/settings")).GetProperty("settings"), "CompanyNameZh") is null,
+            "forbidden save did not change anything");
+
+        return count;
     }
 }

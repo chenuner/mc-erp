@@ -52,6 +52,12 @@ const router = createRouter({
           meta: { title: '假期日曆' },
         },
         {
+          path: 'system/basis/settings',
+          name: 'system-settings',
+          component: () => import('@/views/system/SystemSettingsView.vue'),
+          meta: { title: '共用設定' },
+        },
+        {
           path: 'system/categories',
           name: 'system-categories',
           component: () => import('@/views/system/CategoriesView.vue'),

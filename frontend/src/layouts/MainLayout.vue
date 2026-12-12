@@ -40,6 +40,7 @@ const systemMenus: MenuItem[] = [
 const activeMenu = computed(() => {
   if (route.path === '/') return 'dashboard'
   if (route.path === '/system/basis/holidays') return 'system-holidays'
+  if (route.path === '/system/basis/settings') return 'system-settings'
   if (route.path.startsWith('/system/')) return 'system'
   return route.name as string
 })
@@ -92,6 +93,10 @@ async function handleLogout() {
             <el-menu-item index="system-holidays" @click="router.push('/system/basis/holidays')">
               <AppIcon name="calendar-clock" :size="18" />
               <template #title>假期日曆</template>
+            </el-menu-item>
+            <el-menu-item index="system-settings" @click="router.push('/system/basis/settings')">
+              <AppIcon name="settings" :size="18" />
+              <template #title>共用設定</template>
             </el-menu-item>
           </el-sub-menu>
         </el-sub-menu>

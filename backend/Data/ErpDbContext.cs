@@ -29,6 +29,7 @@ public sealed class ErpDbContext(DbContextOptions<ErpDbContext> options) : DbCon
     public DbSet<SysDictGroup> SysDictGroups => Set<SysDictGroup>();
     public DbSet<Holiday> Holidays => Set<Holiday>();
     public DbSet<HolidaySetting> HolidaySettings => Set<HolidaySetting>();
+    public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
 
     // Storage
     public DbSet<FileItem> FileItems => Set<FileItem>();
@@ -249,6 +250,17 @@ public sealed class ErpDbContext(DbContextOptions<ErpDbContext> options) : DbCon
             e.HasIndex(d => d.Enabled).HasDatabaseName("idx_sys_dict_enabled");
             e.HasIndex(d => d.ParentId).HasDatabaseName("idx_sys_dict_parent");
             e.HasQueryFilter(d => !d.IsDeleted);
+        });
+
+        // System 模塊：共用設定（單表 key-value，新增配置只加行、不改表）
+        modelBuilder.Entity<SystemSetting>(entity =>
+        {
+            entity.ToTable("sys_settings");
+            entity.HasKey(item => item.Key);
+            entity.Property(item => item.Key).HasMaxLength(120).ValueGeneratedNever();
+            entity.Property(item => item.Label).HasMaxLength(100);
+            entity.Property(item => item.GroupCode).HasMaxLength(40).IsRequired();
+            entity.Property(item => item.Value).HasColumnType("text");
         });
 
         // System 模塊：年度假期日曆
