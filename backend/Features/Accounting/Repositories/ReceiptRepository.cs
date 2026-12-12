@@ -157,9 +157,11 @@ public sealed class ReceiptRepository(ErpDbContext db, IHttpContextAccessor cont
             .Select(group => new { group.Key.Year, group.Key.Month, Total = group.Sum(receipt => receipt.HkdAmount) ?? 0m })
             .ToListAsync(Token);
 
-        var previousTotals = await db.Receipts.AsNoTracking()
-            .Where(receipt => receipt.HkdAmount != null && receipt.ReceiptDate >= previousStart && receipt.ReceiptDate <= previousEnd)
-            .Select(receipt => receipt.HkdAmount).ToListAsync(Token);
+        var previousQuery = db.Receipts.AsNoTracking()
+            .Where(receipt => receipt.HkdAmount != null && receipt.ReceiptDate >= previousStart && receipt.ReceiptDate <= previousEnd);
+        // 上月「沒有票據」與「合計為 0」語義不同：前者回 null，後者是 0；金額留在資料庫算
+        var previousCount = await previousQuery.CountAsync();
+        var previousTotal = previousCount == 0 ? (decimal?)null : await previousQuery.SumAsync(receipt => receipt.HkdAmount) ?? 0m;
 
         return new SpendingAggregates(
             daily,
@@ -167,8 +169,7 @@ public sealed class ReceiptRepository(ErpDbContext db, IHttpContextAccessor cont
             categories.Select(item => (item.DictId, categoryNames.GetValueOrDefault(item.DictId, "未分類"), item.Total, item.Count)).ToList(),
             sites.Select(item => (item.DictId, item.DictId is null ? "未指定" : siteNames.GetValueOrDefault(item.DictId.Value, "未分類"),
                 item.Total, item.Count)).ToList(),
-            total, receiptCount, pendingRateCount,
-            previousTotals.Count == 0 ? null : previousTotals.Sum(amount => amount!.Value));
+            total, receiptCount, pendingRateCount, previousTotal);
     }
 
     /// <summary>字典名稱一次查回來；票據只存分類 id，聚合結果不帶導航屬性，名稱在這裡補。</summary>

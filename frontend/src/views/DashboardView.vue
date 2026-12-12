@@ -57,6 +57,9 @@ function currentMonth(): string {
 const month = ref(currentMonth())
 /** 後端拒絕未來月份（400），按鈕直接鎖住，不讓用戶點了才看到錯誤。 */
 const canGoNext = computed(() => month.value < currentMonth())
+/** 後端最早 2000-01（SpendingMonth.Earliest），到底同樣鎖住，別等 400 再提示兩次。 */
+const EARLIEST_MONTH = '2000-01'
+const canGoPrev = computed(() => month.value > EARLIEST_MONTH)
 const stats = ref<SpendingStatsDto | null>(null)
 const loading = ref(false)
 const error = ref('')
@@ -262,7 +265,7 @@ const siteOption = computed<EChartsOption>(() => ({
           <p class="page-sub">全部金額已按當日匯率換算成港元，未填幣種的票據不計入。</p>
         </div>
         <div class="month-bar">
-          <button type="button" class="month-btn" aria-label="上一個月" @click="shiftMonth(-1)">
+          <button type="button" class="month-btn" aria-label="上一個月" :disabled="!canGoPrev" @click="shiftMonth(-1)">
             <AppIcon name="chevrons-left" :size="16" />
           </button>
           <span class="month-label">{{ monthLabel(month) }}</span>
@@ -303,7 +306,9 @@ const siteOption = computed<EChartsOption>(() => ({
           <article class="kpi mc-card">
             <span class="kpi-label">票據張數</span>
             <strong class="kpi-value tabular">{{ stats?.receiptCount ?? 0 }} <small>張</small></strong>
-            <span class="kpi-hint">{{ stats ? `日均 ${formatHkd(stats.totalHkd / Math.max(stats.receiptCount, 1))}` : '—' }} / 張</span>
+            <span class="kpi-hint">
+              {{ stats && stats.receiptCount > 0 ? `每張平均 HKD ${formatHkd(stats.totalHkd / stats.receiptCount)}` : '本月沒有票據' }}
+            </span>
           </article>
           <article class="kpi mc-card">
             <span class="kpi-label">上月支出</span>
@@ -332,7 +337,7 @@ const siteOption = computed<EChartsOption>(() => ({
             <h2 class="panel-title">支出趨勢</h2>
             <span class="panel-hint">近 12 個月</span>
           </div>
-          <AppChart v-if="stats && stats.monthlyTrend.length" :option="trendOption" height="260px" />
+          <AppChart v-if="stats && stats.monthlyTrend.some((item) => item.totalHkd > 0)" :option="trendOption" height="260px" />
           <el-empty v-else description="本月尚無支出記錄" :image-size="80" />
         </section>
 

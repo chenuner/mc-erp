@@ -42,7 +42,12 @@ const pad = (n: number) => String(n).padStart(2, '0')
 function parseMonth(month: string): { year: number; month: number } {
   const match = /^(\d{4})-(\d{2})$/.exec(month)
   if (!match) throw new Error(`月份格式必須是 YYYY-MM：${month}`)
-  return { year: Number(match[1]), month: Number(match[2]) }
+  const year = Number(match[1])
+  const monthNumber = Number(match[2])
+  // 與後端 SpendingMonth.Earliest（2000-01）和月份範圍對齊，壞資料當場拋，不悄悄跨年
+  if (monthNumber < 1 || monthNumber > 12) throw new Error(`月份必須是 01-12：${month}`)
+  if (year < 2000 || year > 9999) throw new Error(`年份必須在 2000-9999：${month}`)
+  return { year, month: monthNumber }
 }
 
 /** 月末的第幾天：用 UTC 的 0 號（即上月末）取天數，閏年自然正確。 */

@@ -398,7 +398,7 @@ internal static class IntegrationChecks
                 Check(doomed.ReceiptDate == null && doomed.Amount == null && doomed.CurrencyCode == null, "optional fields stay empty");
             }
             var sparseTotals = (await Get("accounting/receipts")).GetProperty("totals");
-            File.WriteAllText(Path.Combine(Path.GetTempPath(), "totals-debug.json"), sparseTotals.GetRawText());
+            Console.WriteLine($"sparse totals: {sparseTotals.GetRawText()}");
             Check(sparseTotals.GetProperty("missingAmount").GetInt32() == 1
                 // 種子 5 張(manual/12-03/11-20/10-15/ZWL) + 12-04 那張只有金額沒幣種 + first + second
                 && sparseTotals.GetProperty("amounts").EnumerateArray().Sum(item => item.GetProperty("count").GetInt32()) == 8,

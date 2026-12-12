@@ -30,6 +30,18 @@ check(monthRange('2026-12').end === '2026-12-31', 'dec end')
 check(monthRange('2026-04').end === '2026-04-30', 'april end')
 check(addMonths('2026-01', -1) === '2025-12' && addMonths('2026-12', 1) === '2027-01', 'month arithmetic')
 check(addMonths('2026-03', -12) === '2025-03', 'month arithmetic across a year')
+
+function throws(run: () => unknown, message: string) {
+  try {
+    run()
+  } catch {
+    return true
+  }
+  throw new Error(message)
+}
+check(throws(() => addMonths('2026-13', 0), 'month 13 must be rejected'), 'month 13 rejected')
+check(throws(() => addMonths('1999-12', 0), 'year before 2000 must be rejected'), 'month before 2000 rejected')
+check(throws(() => addMonths('2026-00', 0), 'month 00 must be rejected'), 'month 00 rejected')
 check(monthLabel('2026-12') === '2026年12月' && monthLabel('2026-01') === '2026年1月', 'month label')
 
 // 2026-12-01 是週二 → 前置 2 格（週日起算）
