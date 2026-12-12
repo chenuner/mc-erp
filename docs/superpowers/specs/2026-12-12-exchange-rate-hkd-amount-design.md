@@ -1,7 +1,7 @@
 # 匯率基礎設施與票據港幣折算 — 設計規格
 
 - 日期：2026-12-12
-- 狀態：待審閱
+- 狀態：已實作（2026-12-12）
 - 範圍：**Phase 1 匯率**（本次實作）；Phase 2 工作台儀表盤另列在文末，暫不細化
 - 前置決策：見本文件「決策記錄」，來自 2026-12-12 的 brainstorming 對話
 
@@ -15,14 +15,14 @@
 
 1. 新增匯率表，保存「1 單位外幣 = X 港幣」的每日匯率，來源為公開 API，存庫後即為本地緩存。
 2. 票據保存時自動折算港幣金額，寫入 `HkdAmount`、所用匯率、匯率日期三個欄位（**前端不渲染**，不動會計頁面）。
-3. 基礎數據下新增「匯率」頁：只讀列表 + 自動同步 + 一鍵回填歷史票據。
+3. 基礎數據下新增「匯率」頁：只讀列表 + 手動「同步區間」+ 一鍵回填歷史票據。
 
 ## 2. 非目標
 
 - 不做人工覆蓋匯率（來源單一，審計口徑一致）。
 - 不改會計收據頁面的任何 UI（新增欄位不顯示）。
 - 不做儀表盤/圖表（Phase 2）。
-- 不做定時抓取任務（按需同步；管理員打開匯率頁時補齊）。
+- 不做定時抓取任務，進頁面也不自動抓：只讀列表，由管理員按「同步區間」補齊。
 - 不引入新依賴（`HttpClient` + `System.Text.Json` 已足夠，見 `specs/tech-stack.md`）。
 
 ## 3. 名詞
@@ -30,7 +30,7 @@
 | 名詞 | 含義 |
 |------|------|
 | 本位幣 | 港幣 HKD。`RateToHkd = 1`，不進匯率表 |
-| 外幣匯率 | 1 單位外幣可換多少港幣（如 1 CNY = 1.17247025 HKD） |
+| 外幣匯率 | 1 單位外幣可換多少港幣（如 1 CNY = 1.17247040 HKD） |
 | 匯率日期 | 匯率**實際所屬**的交易日（API 回傳的 `date`，週末會回退到上一個交易日） |
 | 待補票據 | 有金額、有幣種，但 `HkdAmount` 為空（抓不到匯率） |
 
@@ -205,7 +205,7 @@ public static class ExchangeRateRules
 ```json
 {
   "items": [
-    { "date": "2026-12-11", "currency": "CNY", "rateToHkd": 1.17247025, "source": "ECB", "fetchedAt": "2026-12-12T00:12:03Z" }
+    { "date": "2026-12-11", "currency": "CNY", "rateToHkd": 1.17247040, "source": "ECB", "fetchedAt": "2026-12-12T00:12:03Z" }
   ],
   "pendingReceipts": 12,
   "lastFetchedAt": "2026-12-12T00:12:03Z"
@@ -258,7 +258,7 @@ receipt.ExchangeRateDate = converted?.RateDate;
 ```
 
 - 放在 `repo.InTransactionAsync` **外面**：外部 HTTP 不能佔著資料庫交易。
-- 金額／幣種／日期任一為空 → 三欄清空（避免改了幣種還留著舊折算值）。
+- 金額或幣種為空 → 三欄清空（避免改了幣種還留著舊折算值）。票據日期為空時按「香港今天」折算，不是清空。
 - 每次保存都重算（即使是同一張票據重存），因為金額/日期可能變了；同一目標日期會命中本地表，不重複打 API。
 
 `ReceiptResponse` 與 `ReceiptDetail` 增加 `HkdAmount` / `ExchangeRate` / `ExchangeRateDate`，但**前端不讀不顯示**（僅供除錯與後續儀表盤）。
@@ -284,10 +284,10 @@ receipt.ExchangeRateDate = converted?.RateDate;
   - 標題列：`匯率` + 說明「來源 ECB（Frankfurter），只讀；1 單位外幣 = X 港幣，本位幣 HKD」
   - 工具列：日期範圍（`el-date-picker type="daterange"`，`value-format="YYYY-MM-DD"`，預設近 30 天）、幣種下拉（全部／人民幣 CNY／美元 USD）、「同步」按鈕（loading）、「回填歷史票據」按鈕（文字帶待補張數）
   - 表格：`日期`（YYYY-MM-DD）｜`幣種`（人民幣 / 美元）｜`匯率（1 外幣 = X HKD）`｜`來源`｜`抓取時間`（YYYY-MM-DD HH:mm:ss，`utils/time.ts`）。數值右對齊、等寬數字（`font-variant-numeric: tabular-nums`）。
-  - 空狀態：`el-empty description="尚無匯率資料，按「同步」拉取"`。
+  - 空狀態：`el-empty` 區分「這個區間還沒有匯率」與「載入失敗」，載入失敗不要把表格清空。
   - 不提供編輯/新增/刪除。
 - 互動：
-  - `onMounted`：先 `POST /sync`（自動補齊當前區間）再 `GET` 列表；同步失敗只提示，不擋列表。
+  - `onMounted`：只 `GET` 列表；不自動同步（避免開頁面就寫庫）。同步失敗只提示，不擋列表。
   - 改日期範圍 / 幣種：重新 `GET`（日期範圍變更時再 `POST /sync`）。
   - 「回填歷史票據」：`ElMessageBox.confirm` → `POST /backfill` → 提示 `已折算 N 張，仍有 M 張待補` → 重新 `GET` 刷新待補數。
 - API：`frontend/src/api/system.ts` 加 `listExchangeRates(query)`、`syncExchangeRates(payload)`、`backfillReceiptHkd(payload)`（匯率屬基礎數據，跟假期日曆同一支 api 檔）。
@@ -304,8 +304,8 @@ receipt.ExchangeRateDate = converted?.RateDate;
 `tests/Accounting.Checks/Program.cs` 追加（純函數，不需要資料庫；該專案已引用 `MC.Erp.Features.System.*`，不需要改 csproj）：
 
 1. `FrankfurterClient.Parse`：`[{date,base,quote,rate}]` → 正確映射；缺欄位/空陣列不炸。
-2. `ExchangeRateRules.FromApiRate(0.8529m) == 1.17247025m`（8 位四捨五入）。
-3. `ExchangeRateRules.ToHkd(1000m, 1.17247025m) == 1172.47m`；銀行家捨入案例（`0.005` → `0.00`、`0.015` → `0.02`）。
+2. `ExchangeRateRules.FromApiRate(0.8529m) == 1.17247040m`（8 位四捨五入）。
+3. `ExchangeRateRules.ToHkd(1000m, 1.17247040m) == 1172.47m`；銀行家捨入案例（`0.005` → `0.00`、`0.015` → `0.02`）。
 4. `ExchangeRateRules.IsUsable`：同一天、差 7 天 → true；差 8 天、晚於目標日 → false。
 5. `ExchangeRateRules.ResolveDate(null, utc)`：`2026-12-12T15:00Z` → `2026-12-12`；`2026-12-12T17:00Z`（香港已 12-13）→ `2026-12-13`。
 6. 抓取失敗：`new HttpClient(new StubHandler(HttpStatusCode.InternalServerError))` 建 `FrankfurterClient`，`GetDayAsync` 拋 `HttpRequestException`（stub handler 約 15 行，不引入測試套件）；服務層把異常吞成 null 並記 Warning，由 `--integration` 與手動驗收覆蓋。

@@ -36,4 +36,8 @@ public static class ExchangeRateRules
 
     public static bool IsHkd(string? currency)
         => string.Equals(currency?.Trim(), "HKD", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>ISO 三碼幣別（票據保存時就是這個規則），格式不對的不要拿去打 API。</summary>
+    public static bool IsCode(string? currency)
+        => currency is { Length: 3 } code && code.All(character => character is >= (char)65 and <= (char)90);
 }

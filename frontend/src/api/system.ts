@@ -242,5 +242,6 @@ export async function syncExchangeRates(payload: { from: string; to: string }): 
 }
 
 export async function backfillReceiptHkd(payload: { from?: string; to?: string }): Promise<BackfillHkdResult> {
-  return (await request.post('/system/exchange-rates/backfill', payload)) as BackfillHkdResult
+  // 後端一次最多回填 2 萬張，可能超過全域 15 秒；上限由後端控制，這裡不設 timeout
+  return (await request.post('/system/exchange-rates/backfill', payload, { timeout: 0 })) as BackfillHkdResult
 }

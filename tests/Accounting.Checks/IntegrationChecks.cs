@@ -80,6 +80,23 @@ internal static class IntegrationChecks
                 if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"POST {path}: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
                 return await response.Content.ReadFromJsonAsync<JsonElement>();
             }
+            // 直接種一筆本地匯率，讓折算不依賴外網（Frankfurter 沒 SLA，測試不能靠它）
+            async Task SeedRateAsync(string currency, DateOnly date, decimal rateToHkd)
+            {
+                await using var seed = new NpgsqlConnection(isolatedConnection);
+                await seed.OpenAsync();
+                await using var command = new NpgsqlCommand(
+                    """
+                    INSERT INTO sys_exchange_rates ("Id", "CurrencyCode", "RateDate", "RateToHkd", "Source", "FetchedAt")
+                    VALUES (@id, @currency, @date, @rate, 'ECB', now())
+                    ON CONFLICT ("CurrencyCode", "RateDate") DO NOTHING
+                    """, seed);
+                command.Parameters.AddWithValue("id", Guid.NewGuid());
+                command.Parameters.AddWithValue("currency", currency);
+                command.Parameters.AddWithValue("date", date);
+                command.Parameters.AddWithValue("rate", rateToHkd);
+                await command.ExecuteNonQueryAsync();
+            }
             var status = await Get("accounting/status");
             Check(!status.GetProperty("ocrConfigured").GetBoolean(), "unconfigured OCR state");
             var categories = await Get("system/dicts/group/Accounting");
@@ -237,6 +254,8 @@ internal static class IntegrationChecks
                 && allHkd.GetProperty("amount").GetDecimal() == 330m && totals.GetProperty("missingAmount").GetInt32() == 0,
                 "totals cover the whole filtered result, not the current page");
             // 換一種幣種後合計分幣種列出，HKD 和 USD 不會加在一起
+            // （先種一筆 USD 匯率，讓折算走本地表，整合檢查不依賴外網）
+            await SeedRateAsync("USD", new DateOnly(2026, 6, 1), 7.8m);
             using (var usd = await client.PutAsJsonAsync($"accounting/receipts/{manual.Id}",
                 new UpdateReceiptRequest(manual.Version, manual.DocumentTypeDictId, materialId, categoryB,
                     new DateOnly(2026, 6, 1), 110m, "USD", "Supplier", "INV-1", null)))
@@ -244,6 +263,9 @@ internal static class IntegrationChecks
                 Check(usd.StatusCode == HttpStatusCode.OK, "receipt currency changed");
                 manual = (await usd.Content.ReadFromJsonAsync<ReceiptResponse>())!;
             }
+            // 保存票據時就折算：110 USD × 7.8 = 858.00 HKD，匯率與匯率日一起存下來
+            Check(manual.HkdAmount == 858.00m && manual.ExchangeRate == 7.8m
+                && manual.ExchangeRateDate == new DateOnly(2026, 6, 1), "saving a foreign receipt converts to HKD");
             var currencyTotals = (await Get("accounting/receipts?start=2026-01-01&end=2026-12-31"))
                 .GetProperty("totals").GetProperty("amounts").EnumerateArray().ToList();
             Check(currencyTotals.Count == 2
@@ -677,6 +699,7 @@ internal static class IntegrationChecks
                 receipt.Parameters.AddWithValue("date", rateDate);
                 await receipt.ExecuteNonQueryAsync();
             }
+            var pendingBefore = (await Get("system/exchange-rates")).GetProperty("pendingReceipts").GetInt32();
             var backfilled = await Post("system/exchange-rates/backfill", new { });
             Check(backfilled.GetProperty("updated").GetInt32() >= 1, "backfill converts pending receipt");
             var converted = await Get($"accounting/receipts/{pendingReceiptId}");
@@ -685,6 +708,9 @@ internal static class IntegrationChecks
             Check(converted.GetProperty("exchangeRateDate").GetString() == rateDate.ToString("yyyy-MM-dd"),
                 "backfill stores rate date");
             Check(converted.GetProperty("version").GetGuid() == pendingReceiptVersion, "backfill keeps version");
+            var pendingAfter = (await Get("system/exchange-rates")).GetProperty("pendingReceipts").GetInt32();
+            Check(pendingAfter == pendingBefore - backfilled.GetProperty("updated").GetInt32(),
+                "pending count drops by exactly what backfill wrote");
             var backfilledAgain = await Post("system/exchange-rates/backfill", new { });
             Check(backfilledAgain.GetProperty("updated").GetInt32() == 0, "second backfill has nothing to do");
             // 多層結構：<上級>.<流水> 識別碼、自引用禁止、有下級不能刪
@@ -917,6 +943,8 @@ internal static class IntegrationChecks
                 Check(deniedRates.StatusCode == HttpStatusCode.Forbidden, "non-admin cannot read exchange rates");
             using (var deniedBackfill = await client.PostAsJsonAsync("system/exchange-rates/backfill", new { }))
                 Check(deniedBackfill.StatusCode == HttpStatusCode.Forbidden, "non-admin cannot backfill receipts");
+            using (var deniedSync = await client.PostAsJsonAsync("system/exchange-rates/sync", new { from = "2026-12-01", to = "2026-12-02" }))
+                Check(deniedSync.StatusCode == HttpStatusCode.Forbidden, "non-admin cannot sync exchange rates");
         }
         finally
         {

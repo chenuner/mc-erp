@@ -24,7 +24,17 @@ public sealed class FrankfurterClient(HttpClient http)
     /// <summary>解析 v2 回應；非陣列 JSON 讓 JsonException 直接冒出，由服務層統一吞掉。</summary>
     public static IReadOnlyList<FrankfurterRate> Parse(string json)
     {
-        var payload = JsonSerializer.Deserialize<List<Payload>>(json, JsonSerializerOptions.Web) ?? [];
+        List<Payload> payload;
+        try
+        {
+            payload = JsonSerializer.Deserialize<List<Payload>>(json, JsonSerializerOptions.Web) ?? [];
+        }
+        catch (JsonException exception)
+        {
+            // 代理或限流頁可能回 200 + 非陣列 JSON；統一抹成 InvalidOperationException，讓服務層降級而不是擋住票據保存
+            throw new InvalidOperationException("匯率回應格式不正確", exception);
+        }
+
         return payload
             .Where(row => !string.IsNullOrWhiteSpace(row.Quote) && row.Rate > 0)
             .Select(row => new FrankfurterRate(row.Date, row.Quote!.Trim().ToUpperInvariant(), row.Rate))

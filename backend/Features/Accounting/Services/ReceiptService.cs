@@ -151,6 +151,9 @@ public sealed class ReceiptService(ReceiptRepository repo, FileService files, Sy
         if (request.MerchantName?.Length > 255 || request.InvoiceNumber?.Length > 100 || request.Remark?.Length > 255)
             throw new InvalidOperationException("商戶及備註最多 255 字，票據號碼最多 100 字");
         var modelChanged = receipt.DocumentTypeDictId != request.DocumentTypeDictId;
+        // 折算要在改到 receipt 之前做：ResolveAsync 可能落一筆匯率並 SaveChanges，
+        // 先改 receipt 的話會把「新金額 + 舊港元金額」的票據一起提交，破壞下面的事務
+        var hkd = await rates.ResolveAsync(request.Amount, string.IsNullOrEmpty(currency) ? null : currency, request.ReceiptDate);
         receipt.DocumentTypeDictId = documentType.Id;
         receipt.DocumentTypeDict = documentType;
         receipt.Type = type.Id;
@@ -161,7 +164,6 @@ public sealed class ReceiptService(ReceiptRepository repo, FileService files, Sy
         receipt.Amount = request.Amount;
         receipt.CurrencyCode = string.IsNullOrEmpty(currency) ? null : currency;
         // 金額或幣種沒填就留空（待補），不要寫 0；折算失敗也只是留空
-        var hkd = await rates.ResolveAsync(receipt.Amount, receipt.CurrencyCode, receipt.ReceiptDate);
         receipt.HkdAmount = hkd?.Amount;
         receipt.ExchangeRate = hkd?.Rate;
         receipt.ExchangeRateDate = hkd?.RateDate;

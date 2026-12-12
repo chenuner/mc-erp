@@ -1,6 +1,6 @@
 # 港元折算匯率 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use subagent-driven-development (recommended) or executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use subagent-driven-development (recommended) or executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 為票據補「港元金額 / 使用匯率 / 匯率日期」三欄，用 Frankfurter（ECB）公開匯率自動折算，並在「基礎數據」下開一個只讀匯率頁（可手動同步、可一鍵回填歷史票據）。
 
@@ -48,7 +48,7 @@
   - `static DateOnly HkToday(DateTime utcNow)` / `static DateOnly ResolveDate(DateOnly? receiptDate, DateTime utcNow)`
   - `static bool IsHkd(string? currency)`
 
-- [ ] **Step 1: 先寫檢查（會紅）**
+- [x] **Step 1: 先寫檢查（會紅）**
 
 在 `tests/Accounting.Checks/Program.cs` 的 `Console.WriteLine($"PASS: ...")` 前追加（`ExchangeRateRules` 已在 `using MC.Erp.Features.System.Services;` 之下，不需改 using）：
 
@@ -70,12 +70,12 @@ Check(ExchangeRateRules.IsHkd(" hkd ") && !ExchangeRateRules.IsHkd("cny") && !Ex
 Throws(() => ExchangeRateRules.FromApiRate(0m), "zero API rate rejected");
 ```
 
-- [ ] **Step 2: 跑檢查，確認紅**
+- [x] **Step 2: 跑檢查，確認紅**
 
 Run: `dotnet run --project tests/Accounting.Checks/Accounting.Checks.csproj -c Release`
 Expected: 編譯失敗（`ExchangeRateRules` 不存在）或檢查拋出。
 
-- [ ] **Step 3: 實作**
+- [x] **Step 3: 實作**
 
 `FromApiRate`：`foreignPerHkd <= 0` 拋 `InvalidOperationException("匯率必須大於 0")`；回 `decimal.Round(1m / foreignPerHkd, 8, MidpointRounding.ToEven)`。
 `ToHkd`：`decimal.Round(amount * rateToHkd, 2, MidpointRounding.ToEven)`。
@@ -84,12 +84,12 @@ Expected: 編譯失敗（`ExchangeRateRules` 不存在）或檢查拋出。
 `ResolveDate`：`receiptDate is { } date && date <= HkToday(utcNow) ? date : HkToday(utcNow)`。
 `IsHkd`：`string.Equals(currency?.Trim(), "HKD", StringComparison.OrdinalIgnoreCase)`。
 
-- [ ] **Step 4: 跑檢查，確認綠**
+- [x] **Step 4: 跑檢查，確認綠**
 
 Run: `dotnet run --project tests/Accounting.Checks/Accounting.Checks.csproj -c Release`
 Expected: `PASS: <n> accounting checks (no Azure calls)`，n 比之前多 14。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add backend/Features/System/Services/ExchangeRateRules.cs tests/Accounting.Checks/Program.cs
@@ -115,7 +115,7 @@ git commit -m "feat(system): add HKD conversion rules" -- backend/Features/Syste
     - `static IReadOnlyList<FrankfurterRate> Parse(string json)`
   - DI：`builder.Services.AddHttpClient<FrankfurterClient>(client => { client.BaseAddress = new Uri(FrankfurterClient.BaseAddress); client.Timeout = TimeSpan.FromSeconds(10); });`
 
-- [ ] **Step 1: 先寫檢查（會紅）**
+- [x] **Step 1: 先寫檢查（會紅）**
 
 在 Task 1 的檢查之後追加；檔案最尾（top-level statements 之後）加 stub：
 
@@ -153,25 +153,25 @@ sealed class StubHandler(HttpStatusCode status) : HttpMessageHandler
 }
 ```
 
-- [ ] **Step 2: 跑檢查，確認紅**
+- [x] **Step 2: 跑檢查，確認紅**
 
 Run: `dotnet run --project tests/Accounting.Checks/Accounting.Checks.csproj -c Release`
 Expected: 編譯失敗（`FrankfurterClient` 不存在）。
 
-- [ ] **Step 3: 實作 client**
+- [x] **Step 3: 實作 client**
 
 `Parse` 用 `JsonSerializer.Deserialize<List<Payload>>(json, JsonSerializerOptions.Web)`，`Payload` 為 `private sealed record Payload(DateOnly Date, string? Quote, decimal Rate)`；過濾 `Quote` 空白或 `Rate <= 0`，`Currency` 取 `Quote.Trim().ToUpperInvariant()`。JSON 不是陣列時讓 `JsonException` 直接冒出（服務層統一吞）。請求路徑：`v2/providers/ecb/rates?base=hkd&quotes={逗號串}&date=yyyy-MM-dd`；區間用 `&from=&to=`。`GetAsync` 內 `response.EnsureSuccessStatusCode()` → `Parse`。
 
-- [ ] **Step 4: 註冊 DI**
+- [x] **Step 4: 註冊 DI**
 
 `backend/Program.cs`：`using MC.Erp.Common.Infrastructure.ExchangeRates;`；在 `AddHttpClient<PublicHolidayClient>` 之後加 `AddHttpClient<FrankfurterClient>`（BaseAddress + 10s timeout，註解寫「免費公開源沒有 SLA，10 秒就當失敗，不能拖住票據保存」）。
 
-- [ ] **Step 5: 跑檢查，確認綠**
+- [x] **Step 5: 跑檢查，確認綠**
 
 Run: `dotnet run --project tests/Accounting.Checks/Accounting.Checks.csproj -c Release`
 Expected: PASS，n 再加 5。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add backend/Common/Infrastructure/ExchangeRates/FrankfurterClient.cs backend/Program.cs tests/Accounting.Checks/Program.cs
@@ -195,11 +195,11 @@ git commit -m "feat(system): add Frankfurter ECB rate client" -- backend/Common/
   - `Receipt` 新欄位：`decimal? HkdAmount`、`decimal? ExchangeRate`、`DateOnly? ExchangeRateDate`
   - `ErpDbContext.ExchangeRates`
 
-- [ ] **Step 1: 建實體 + 改 Receipt**
+- [x] **Step 1: 建實體 + 改 Receipt**
 
 `ExchangeRate` 只寫屬性，`CurrencyCode = ""`、`Source = "ECB"` 給預設值，`FetchedAt` 由呼叫端給 `DateTime.UtcNow`（與 `Receipt` 的 `UpdatedAt` 慣例一致）。`Receipt` 三欄放在 `CurrencyCode` 之後。
 
-- [ ] **Step 2: 改 `ErpDbContext`**
+- [x] **Step 2: 改 `ErpDbContext`**
 
 `// System（系統級字典及其他系統配置）` 區加 `public DbSet<ExchangeRate> ExchangeRates => Set<ExchangeRate>();`。`OnModelCreating` 的 `Receipt` 段加：
 
@@ -222,21 +222,21 @@ modelBuilder.Entity<ExchangeRate>(e =>
 });
 ```
 
-- [ ] **Step 3: 產生 migration**
+- [x] **Step 3: 產生 migration**
 
 Run: `dotnet ef migrations add AddSysExchangeRatesAndReceiptHkd --project backend --output-dir Migrations`
 Expected: 新增 `backend/Migrations/<timestamp>_AddSysExchangeRatesAndReceiptHkd.cs`，時間戳晚於 `20261211171833`。
 
-- [ ] **Step 4: 檢查 migration 內容（死規定）**
+- [x] **Step 4: 檢查 migration 內容（死規定）**
 
 打開新檔：`Up()` 只有 `CreateTable("sys_exchange_rates")`、`CreateIndex(... unique: true)`、`AddColumn` 三欄；**不得出現 `AddForeignKey` / `ForeignKey(`**。若有，同一個 migration 尾端加 `migrationBuilder.Sql("ALTER TABLE ... DROP CONSTRAINT IF EXISTS ...")`。
 
-- [ ] **Step 5: 建置**
+- [x] **Step 5: 建置**
 
 Run: `dotnet build backend/MC.Erp.slnx`
 Expected: `Build succeeded`，0 error。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add backend/Features/System/Entities/ExchangeRate.cs backend/Features/Accounting/Entities/Receipt.cs backend/Data/ErpDbContext.cs backend/Migrations
@@ -266,7 +266,7 @@ git commit -m "feat(system): add sys_exchange_rates table and receipt HKD column
     - `Task<DateTime?> LastFetchedAtAsync()`
   - 慣例：`private CancellationToken Token => context.HttpContext?.RequestAborted ?? default;`（照 `ReceiptRepository`）
 
-- [ ] **Step 1: 實作查詢方法**
+- [x] **Step 1: 實作查詢方法**
 
 `LatestAsync`：`AsNoTracking()`、條件 `CurrencyCode == currency && RateDate <= onOrBefore`、`OrderByDescending(RateDate).FirstOrDefaultAsync(Token)`。
 `InRangeAsync`：`RateDate` 在區間、`currency` 有值才篩、`OrderByDescending(Date).ThenBy(Currency)`、投影成 `ExchangeRateRow`。
@@ -275,7 +275,7 @@ git commit -m "feat(system): add sys_exchange_rates table and receipt HKD column
 `PendingCountAsync` / `PendingReceiptsAsync`：同一 predicate；`PendingReceiptsAsync` 再按 `ReceiptDate` 可選篩，`OrderBy(ReceiptDate).ThenBy(Id).Take(20000)`（注釋：單次回填上限 2 萬張，超過請分批指定日期）。
 `LastFetchedAtAsync`：`db.ExchangeRates.MaxAsync(r => (DateTime?)r.FetchedAt, Token)`。
 
-- [ ] **Step 2: 實作 `InsertManyAsync`（唯一索引安全）**
+- [x] **Step 2: 實作 `InsertManyAsync`（唯一索引安全）**
 
 ```csharp
 public async Task<int> InsertManyAsync(IReadOnlyCollection<ExchangeRate> rows)
@@ -301,16 +301,16 @@ public async Task<int> InsertManyAsync(IReadOnlyCollection<ExchangeRate> rows)
 }
 ```
 
-- [ ] **Step 3: 實作 `ApplyConversionAsync`**
+- [x] **Step 3: 實作 `ApplyConversionAsync`**
 
 `db.Receipts.Where(r => r.Id == receiptId).ExecuteUpdateAsync(setters => setters.SetProperty(r => r.HkdAmount, hkdAmount).SetProperty(r => r.ExchangeRate, rate).SetProperty(r => r.ExchangeRateDate, rateDate), Token)`。注釋寫明「刻意不改 Version/UpdatedAt：回填不是使用者保存」。
 
-- [ ] **Step 4: 建置 + 跑既有檢查（確認沒弄壞）**
+- [x] **Step 4: 建置 + 跑既有檢查（確認沒弄壞）**
 
 Run: `dotnet build backend/MC.Erp.slnx` → `dotnet run --project tests/Accounting.Checks/Accounting.Checks.csproj -c Release`
 Expected: 建置成功；`PASS: ...`（數值不變）。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add backend/Features/System/Repositories/ExchangeRateRepository.cs
@@ -338,7 +338,7 @@ git commit -m "feat(system): add exchange rate repository" -- backend/Features/S
     - `Task<ExchangeRateListResponse> ListAsync(DateOnly? from, DateOnly? to, string? currency, CancellationToken ct = default)`
   - 端點：`GET /api/system/exchange-rates?from&to&currency` → `ExchangeRateListResponse`
 
-- [ ] **Step 1: 實作 `ResolveAsync`**
+- [x] **Step 1: 實作 `ResolveAsync`**
 
 ```csharp
 public async Task<ConvertedAmount?> ResolveAsync(decimal? amount, string? currency, DateOnly? receiptDate, CancellationToken ct = default)
@@ -375,11 +375,11 @@ public async Task<ConvertedAmount?> ResolveAsync(decimal? amount, string? curren
 
 `ListAsync`：`to ??= ExchangeRateRules.HkToday(DateTime.UtcNow)`、`from ??= to.AddDays(-29)`；`from > to` 拋「開始日期不能晚於結束日期」。回 `new ExchangeRateListResponse(await repo.InRangeAsync(from, to, currency), await repo.PendingCountAsync(), await repo.LastFetchedAtAsync())`。
 
-- [ ] **Step 2: 端點**
+- [x] **Step 2: 端點**
 
 `ExchangeRateEndpoints.MapExchangeRateEndpoints(this IEndpointRouteBuilder group)`：`group.MapGet("/exchange-rates", (DateOnly? from, DateOnly? to, string? currency, ExchangeRateService svc, CancellationToken ct) => ...Ok(await svc.ListAsync(from, to, currency, ct))).RequireAuthorization("admin")`。在 `SystemEndpoints.MapSystemEndpoints` 的「假期日曆」之後加 `group.MapExchangeRateEndpoints();`。
 
-- [ ] **Step 3: DI + `.http`**
+- [x] **Step 3: DI + `.http`**
 
 `Program.cs` System 區加兩行 `AddScoped`。`system.http` 追加：
 
@@ -391,12 +391,12 @@ Authorization: Bearer {{token}}
 
 （沿用檔內既有變數名，不要新造。）
 
-- [ ] **Step 4: 建置 + 檢查**
+- [x] **Step 4: 建置 + 檢查**
 
 Run: `dotnet build backend/MC.Erp.slnx` → `dotnet run --project tests/Accounting.Checks/Accounting.Checks.csproj -c Release`
 Expected: 建置成功、`PASS`。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add backend/Features/System/Services/ExchangeRateService.cs backend/Features/System/Endpoints/ExchangeRateEndpoints.cs backend/Features/System/Endpoints/SystemEndpoints.cs backend/Program.cs backend/Features/System/Endpoints/system.http
@@ -418,20 +418,20 @@ git commit -m "feat(system): resolve and list exchange rates" -- backend/Feature
   - `Task<SyncExchangeRatesResult> SyncAsync(DateOnly from, DateOnly to, CancellationToken ct = default)`
   - `POST /api/system/exchange-rates/sync`，body `public sealed record SyncExchangeRatesRequest(DateOnly From, DateOnly To)`
 
-- [ ] **Step 1: 實作 `SyncAsync`**
+- [x] **Step 1: 實作 `SyncAsync`**
 
 規則：`from > to` 拋錯；`to.DayNumber - from.DayNumber + 1 > 366` 拋「同步區間最多 366 天」。幣種 = `PendingCurrenciesAsync()` 與 `KnownCurrencies` 交集；交集為空則用全部 `KnownCurrencies`。逐幣種 `GetRangeAsync([currency], from, to, ct)`；成功則 `ExistingKeysAsync` 過濾已存在→ `InsertManyAsync`；`stored += 插入數`、`skipped += 略過數`。失敗（`HttpRequestException` / `TaskCanceledException` / `InvalidOperationException`）記 Warning，`failedDays += to.DayNumber - from.DayNumber + 1`，**不拋**。回 `new SyncExchangeRatesResult(stored, skipped, failedDays)`。
 
-- [ ] **Step 2: 端點**
+- [x] **Step 2: 端點**
 
 `group.MapPost("/exchange-rates/sync", (SyncExchangeRatesRequest req, ExchangeRateService svc, CancellationToken ct) => ...)` → `Ok(await svc.SyncAsync(req.From, req.To, ct))`，`RequireAuthorization("admin")`。`.http` 加一個 `POST` 例子（`{"from":"2026-11-01","to":"2026-12-12"}`）。
 
-- [ ] **Step 3: 建置 + 檢查**
+- [x] **Step 3: 建置 + 檢查**
 
 Run: `dotnet build backend/MC.Erp.slnx` → `dotnet run --project tests/Accounting.Checks/Accounting.Checks.csproj -c Release`
 Expected: 建置成功、`PASS`。
 
-- [ ] **Step 4: 提交**
+- [x] **Step 4: 提交**
 
 ```bash
 git add backend/Features/System/Services/ExchangeRateService.cs backend/Features/System/Endpoints/ExchangeRateEndpoints.cs backend/Features/System/Endpoints/system.http
@@ -452,7 +452,7 @@ git commit -m "feat(system): sync exchange rates into local table" -- backend/Fe
 - Consumes: `ExchangeRateService.ResolveAsync(decimal?, string?, DateOnly?, CancellationToken)`、`ConvertedAmount`
 - Produces：三個 DTO/投影都多 `decimal? HkdAmount, decimal? ExchangeRate, DateOnly? ExchangeRateDate`（位置固定在 `CurrencyCode` 之後）
 
-- [ ] **Step 1: 注入服務並寫入三欄**
+- [x] **Step 1: 注入服務並寫入三欄**
 
 `ReceiptService(ReceiptRepository repo, FileService files, SysDictService dicts, IOcrService ocr, ExchangeRateService rates, ILogger<ReceiptService> logger)`。在 `UpdateAsync` 的 `receipt.CurrencyCode = ...` 之後加：
 
@@ -466,11 +466,11 @@ receipt.ExchangeRateDate = hkd?.RateDate;
 
 `CreateAsync` 不動（新票據沒有金額）。
 
-- [ ] **Step 2: 投影與回應加三欄**
+- [x] **Step 2: 投影與回應加三欄**
 
 `ReceiptListItem` / `ReceiptDetail` 的 `CurrencyCode` 後插三欄；`ProjectList` / `ProjectDetail` 對應位置插 `receipt.HkdAmount, receipt.ExchangeRate, receipt.ExchangeRateDate`。`ReceiptListResponse` / `ReceiptResponse` 同位置加三欄，`From(...)` 同步補參數。
 
-- [ ] **Step 3: 修既有 Checks 的 position 建構**
+- [x] **Step 3: 修既有 Checks 的 position 建構**
 
 `tests/Accounting.Checks/Program.cs`：`StoredDetail` 的 `ReceiptDetail` 與 `ReceiptListResponse.From(new ReceiptListItem(...))` 兩處，在 `"HKD"` 之後補 `1234.50m, 1m, new DateOnly(2026, 11, 18)`；並加斷言「列表 JSON 帶 hkdAmount」：
 
@@ -478,16 +478,16 @@ receipt.ExchangeRateDate = hkd?.RateDate;
 Check(listedJson.Contains("\"hkdAmount\":1234.50", StringComparison.Ordinal), "List carries HKD amount");
 ```
 
-- [ ] **Step 4: 建置 + 檢查**
+- [x] **Step 4: 建置 + 檢查**
 
 Run: `dotnet build backend/MC.Erp.slnx` → `dotnet run --project tests/Accounting.Checks/Accounting.Checks.csproj -c Release`
 Expected: 建置成功、`PASS`。
 
-- [ ] **Step 5: 手動驗收（斷網降級）**
+- [x] **Step 5: 手動驗收（斷網降級）**
 
 把 `FrankfurterClient` 的 BaseAddress 暫時改成 `https://api.invalid/`，保存一張 CNY 票據：回應必須 200、`hkdAmount` 為 null、日誌有 Warning；驗完改回。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add backend/Features/Accounting/Services/ReceiptService.cs backend/Features/Accounting/Repositories/ReceiptRepository.cs backend/Features/Accounting/Endpoints/AccountingEndpoints.cs tests/Accounting.Checks/Program.cs
@@ -510,15 +510,15 @@ git commit -m "feat(accounting): convert receipt amounts to HKD on save" -- back
   - `Task<BackfillHkdResult> BackfillAsync(DateOnly? from, DateOnly? to, CancellationToken ct = default)`
   - `POST /api/system/exchange-rates/backfill`，body `public sealed record BackfillReceiptHkdRequest(DateOnly? From = null, DateOnly? To = null)`
 
-- [ ] **Step 1: 實作 `BackfillAsync`**
+- [x] **Step 1: 實作 `BackfillAsync`**
 
 `repo.PendingReceiptsAsync(from, to)` 一次取（上限 2 萬，超過記 Warning）；逐張 `ResolveAsync(receipt.Amount, receipt.CurrencyCode, receipt.ReceiptDate, ct)`：有值 → `ApplyConversionAsync`，`updated++`；null → `failed++`。完成後 `stillPending = await repo.PendingCountAsync()`；Info 記三個數。
 
-- [ ] **Step 2: 端點 + `.http`**
+- [x] **Step 2: 端點 + `.http`**
 
 `group.MapPost("/exchange-rates/backfill", (BackfillReceiptHkdRequest req, ExchangeRateService svc, CancellationToken ct) => ...)`，admin；`.http` 加 `POST {{host}}/api/system/exchange-rates/backfill` + `{}`（不帶 from/to = 全量）。
 
-- [ ] **Step 3: 整合檢查（需 DB）**
+- [x] **Step 3: 整合檢查（需 DB）**
 
 在 `IntegrationChecks.RunAsync` 內，用 `isolatedConnection` 開 `NpgsqlConnection`：
 1. 插一列 `sys_exchange_rates`（`CNY`、`DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1))`、`1.17`、`ECB`、`now()`）。
@@ -527,12 +527,12 @@ git commit -m "feat(accounting): convert receipt amounts to HKD on save" -- back
 4. `GET accounting/receipts/{id}` → `hkdAmount == 1170.00`、`exchangeRate == 1.17`、`exchangeRateDate == 該交易日`、`version` 與插入時相同。
 5. 再 `POST` 一次 backfill → `updated == 0`（沒有可補的）。
 
-- [ ] **Step 4: 跑整合檢查**
+- [x] **Step 4: 跑整合檢查**
 
 Run: `dotnet run --project tests/Accounting.Checks/Accounting.Checks.csproj -c Release -- --integration`
 Expected: 全部 API 檢查通過（需要可用 PostgreSQL；它會自建臨時庫）。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add backend/Features/System/Services/ExchangeRateService.cs backend/Features/System/Endpoints/ExchangeRateEndpoints.cs backend/Features/System/Endpoints/system.http tests/Accounting.Checks/IntegrationChecks.cs
@@ -566,11 +566,11 @@ export async function backfillReceiptHkd(payload: { from?: string; to?: string }
 
 （照檔內既有寫法：`return (await request.get('/system/exchange-rates', { params })) as ExchangeRateListResponse`。）
 
-- [ ] **Step 1: api 函數**
+- [x] **Step 1: api 函數**
 
 照上面介面追加到 `frontend/src/api/system.ts` 尾端。
 
-- [ ] **Step 2: 頁面**
+- [x] **Step 2: 頁面**
 
 `ExchangeRatesView.vue`（`<script setup lang="ts">`）：
 
@@ -580,21 +580,21 @@ export async function backfillReceiptHkd(payload: { from?: string; to?: string }
 - `async function load()` → `listExchangeRates(...)`，填三份狀態。
 - `async function refresh()` → 先 `syncExchangeRates({ from, to })`，再 `load()`；成功 `ElMessage.success()`（訊息帶 `stored`）。
 - `async function backfill()` → `ElMessageBox.confirm('會補齊所有「有金額但沒港元金額」的票據，確定嗎？')` → `backfillReceiptHkd({})` → `ElMessage.success` + `load()`。
-- `onMounted(async () => { await refresh() })`。
+- `onMounted(load)`——只讀列表，不自動同步；同步只在使用者按「同步區間」時發生。
 
 模板（Element Plus，沿用 `design-system.md` 的間距與色）：標題列「匯率管理」+ 說明「每天由 Frankfurter（歐洲央行）自動抓取，只讀；票據保存時自動折算港元。」；工具列 `el-date-picker type="daterange"`（`value-format="YYYY-MM-DD"`、`:clearable="false"`、change 觸發 `load`）+ `el-select` 幣種 + `el-button`（`sync` 圖標 `refresh-cw`，「同步區間」）+ `el-button`（icon `banknote`，「回填歷史票據」）；提示行「待補匯率票據 {pending} 張 · 最後同步 {lastFetchedAt}」；`el-table :data="rows"` 五欄（日期 / 幣種 / `1 外幣 = X HKD`（`toFixed(4)`）/ 來源 / 抓取時間），`max-height="560"`，空資料 `el-empty`。
 
-- [ ] **Step 3: 路由 + 菜單**
+- [x] **Step 3: 路由 + 菜單**
 
 `router/index.ts` 在 `system/basis/settings` 之後加 `{ path: 'system/basis/exchange-rates', name: 'system-exchange-rates', component: () => import('@/views/system/ExchangeRatesView.vue'), meta: { title: '匯率管理' } }`。
 `MainLayout.vue`：`activeMenu` 加 `if (route.path === '/system/basis/exchange-rates') return 'system-exchange-rates'`（放在 `startsWith('/system/')` 之前）；`el-sub-menu index="basis"` 內「假期日曆」之後加 `el-menu-item index="system-exchange-rates"`（`AppIcon name="banknote"`，文字「匯率管理」，`@click="router.push('/system/basis/exchange-rates')"`）。
 
-- [ ] **Step 4: 前端建置**
+- [x] **Step 4: 前端建置**
 
 Run: `pnpm -C frontend run build`
 Expected: `vue-tsc` 0 error、`vite build` 成功。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add frontend/src/api/system.ts frontend/src/views/system/ExchangeRatesView.vue frontend/src/assets/icons/banknote.svg frontend/src/router/index.ts frontend/src/layouts/MainLayout.vue
@@ -611,21 +611,21 @@ git commit -m "feat(system): add exchange rate page" -- frontend/src/api/system.
 - Modify: `specs/architecture.md`（`sys_exchange_rates`、票據三欄、`Features/System` 目錄樹多 Services/Repositories/Endpoints 檔案）
 - Modify: `specs/tech-stack.md`（外部服務：Frankfurter ECB v2，免費無 key，ECB 每日發布）
 
-- [ ] **Step 1: 改四份文檔**
+- [x] **Step 1: 改四份文檔**
 
 只改與本次相關的段落，條目用繁體中文、與既有表格格式一致；`status.md` 的日期改成 `2026-12-12`。
 
-- [ ] **Step 2: 全量驗證**
+- [x] **Step 2: 全量驗證**
 
 Run: `pwsh -File scripts/check.ps1`
 Expected: 建置、三個 Checks、前端 build、文檔檢查全綠（連結不失效、`AGENTS.md` 行數合規）。
 
-- [ ] **Step 3: 文檔檢查（若 `check.ps1` 未含）**
+- [x] **Step 3: 文檔檢查（若 `check.ps1` 未含）**
 
 Run: `pwsh -File scripts/check-docs.ps1`
 Expected: 0 broken link。
 
-- [ ] **Step 4: 提交**
+- [x] **Step 4: 提交**
 
 ```bash
 git add specs/status.md specs/domain/accounting.md specs/architecture.md specs/tech-stack.md

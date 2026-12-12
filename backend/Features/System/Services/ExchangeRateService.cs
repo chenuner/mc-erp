@@ -29,7 +29,7 @@ public sealed class ExchangeRateService(ExchangeRateRepository repo, Frankfurter
     {
         if (amount is not { } value || value <= 0) return null;
         var code = currency?.Trim().ToUpperInvariant() ?? "";
-        if (code.Length == 0) return null;
+        if (!ExchangeRateRules.IsCode(code)) return null;
         var target = ExchangeRateRules.ResolveDate(receiptDate, DateTime.UtcNow);
         if (ExchangeRateRules.IsHkd(code)) return new ConvertedAmount(value, 1m, target);   // HKD 不查表、不打 API
         var local = await repo.LatestAsync(code, target);
@@ -39,7 +39,11 @@ public sealed class ExchangeRateService(ExchangeRateRepository repo, Frankfurter
         {
             var fetched = await client.GetDayAsync([code], target, ct);
             var quote = fetched.FirstOrDefault(rate => rate.Currency == code);
-            if (quote is null) return null;
+            if (quote is null)
+            {
+                logger.LogWarning("Exchange rate API has no {Currency} quote for {Date}", code, target);
+                return null;
+            }
             var rate = ExchangeRateRules.FromApiRate(quote.Rate);
             await repo.InsertManyAsync([new ExchangeRate
             {
@@ -63,15 +67,22 @@ public sealed class ExchangeRateService(ExchangeRateRepository repo, Frankfurter
     public async Task<SyncExchangeRatesResult> SyncAsync(DateOnly from, DateOnly to, CancellationToken ct = default)
     {
         if (from > to) throw new InvalidOperationException("開始日期不能晚於結束日期");
+        var today = ExchangeRateRules.HkToday(DateTime.UtcNow);
+        if (to > today) to = today;
         if (to.DayNumber - from.DayNumber + 1 > 366) throw new InvalidOperationException("同步區間最多 366 天");
         var pending = await repo.PendingCurrenciesAsync();
-        var currencies = pending.Where(code => KnownCurrencies.Contains(code, StringComparer.Ordinal)).Distinct().ToList();
-        if (currencies.Count == 0) currencies = [.. KnownCurrencies];   // 沒有待補票據就補預設幣種，匯率頁才有東西看
+        var currencies = pending
+            .Select(code => code.Trim().ToUpperInvariant())
+            .Where(code => !ExchangeRateRules.IsHkd(code) && ExchangeRateRules.IsCode(code))
+            .Concat(KnownCurrencies)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(code => code, StringComparer.Ordinal)
+            .ToList();
 
         var stored = 0;
         var skipped = 0;
         var failedDays = 0;
-        foreach (var code in currencies.OrderBy(code => code, StringComparer.Ordinal))
+        foreach (var code in currencies)
         {
             try
             {
@@ -108,16 +119,27 @@ public sealed class ExchangeRateService(ExchangeRateRepository repo, Frankfurter
         if (pending.Count == 20000) logger.LogWarning("回填一次最多 20000 張，請分批指定日期");
         var updated = 0;
         var failed = 0;
+        // 同一個 (幣種, 折算日) 只查一次，包括查不到（null）的結果；
+        // 不然 API 斷線時每張票據都要等一次 10 秒 timeout
+        var resolved = new Dictionary<(string Currency, DateOnly Date), ConvertedAmount?>();
         foreach (var receipt in pending)
         {
-            var converted = await ResolveAsync(receipt.Amount, receipt.CurrencyCode, receipt.ReceiptDate, ct);
-            if (converted is null)
+            var currency = receipt.CurrencyCode.Trim().ToUpperInvariant();
+            var anchor = ExchangeRateRules.ResolveDate(receipt.ReceiptDate, DateTime.UtcNow);
+            if (!resolved.TryGetValue((currency, anchor), out var rate))
+            {
+                rate = await ResolveAsync(receipt.Amount, currency, anchor, ct);
+                resolved[(currency, anchor)] = rate;
+            }
+            if (rate is null)
             {
                 failed++;
                 continue;
             }
-            await repo.ApplyConversionAsync(receipt.Id, converted.Amount, converted.Rate, converted.RateDate);
-            updated++;
+            // 快取的是匯率，港元金額要用每張票據自己的金額重算
+            var hkd = ExchangeRateRules.ToHkd(receipt.Amount, rate.Rate);
+            if (await repo.ApplyConversionAsync(receipt.Id, receipt.Amount, currency, hkd, rate.Rate, rate.RateDate) > 0)
+                updated++;
         }
         var stillPending = await repo.PendingCountAsync();
         logger.LogInformation("Backfill finished: {Updated} updated, {Failed} failed, {StillPending} still pending",
@@ -127,10 +149,12 @@ public sealed class ExchangeRateService(ExchangeRateRepository repo, Frankfurter
 
     public async Task<ExchangeRateListResponse> ListAsync(DateOnly? from, DateOnly? to, string? currency, CancellationToken ct = default)
     {
-        var end = to ?? ExchangeRateRules.HkToday(DateTime.UtcNow);
+        var today = ExchangeRateRules.HkToday(DateTime.UtcNow);
+        var end = to is { } upper && upper <= today ? upper : today;
         var start = from ?? end.AddDays(-29);
         if (start > end) throw new InvalidOperationException("開始日期不能晚於結束日期");
         var code = string.IsNullOrWhiteSpace(currency) ? null : currency.Trim().ToUpperInvariant();
+        if (code is not null && !ExchangeRateRules.IsCode(code)) throw new InvalidOperationException("幣種格式不正確");
         return new ExchangeRateListResponse(
             await repo.InRangeAsync(start, end, code),
             await repo.PendingCountAsync(),

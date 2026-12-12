@@ -2,6 +2,7 @@ using MC.Erp.Data;
 using MC.Erp.Features.Accounting.Entities;
 using MC.Erp.Features.System.Entities;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace MC.Erp.Features.System.Repositories;
 
@@ -72,7 +73,7 @@ public sealed class ExchangeRateRepository(ErpDbContext db, IHttpContextAccessor
         if (rows.Count == 0) return 0;
         db.ExchangeRates.AddRange(rows);
         try { await db.SaveChangesAsync(Token); return rows.Count; }
-        catch (DbUpdateException)
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: "23505" })
         {
             // 併發同步會撞唯一索引。逐行重試，只 detach 匯率實體：
             // 不能 ChangeTracker.Clear()——同一個 scope 裡 Receipt 還在追蹤，清了就保存不了票據。
@@ -89,9 +90,13 @@ public sealed class ExchangeRateRepository(ErpDbContext db, IHttpContextAccessor
         }
     }
 
-    /// <summary>回填用：刻意不改 Version / UpdatedAt——回填不是使用者保存，不該讓別人手上的版本失效。</summary>
-    public Task<int> ApplyConversionAsync(Guid receiptId, decimal hkdAmount, decimal rate, DateOnly rateDate) => db.Receipts
-        .Where(receipt => receipt.Id == receiptId)
+    /// <summary>
+    /// 回填用：刻意不改 Version / UpdatedAt——回填不是使用者保存，不該讓別人手上的版本失效。
+    /// 條件裡重驗「仍是待補、且金額與幣種沒被別人改過」，避免回填蓋掉使用者剛保存的折算結果。
+    /// </summary>
+    public Task<int> ApplyConversionAsync(Guid receiptId, decimal amount, string currency, decimal hkdAmount, decimal rate, DateOnly rateDate) => db.Receipts
+        .Where(receipt => receipt.Id == receiptId && receipt.HkdAmount == null
+            && receipt.Amount == amount && receipt.CurrencyCode == currency)
         .ExecuteUpdateAsync(setters => setters
             .SetProperty(receipt => receipt.HkdAmount, hkdAmount)
             .SetProperty(receipt => receipt.ExchangeRate, rate)
