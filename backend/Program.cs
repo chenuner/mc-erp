@@ -161,6 +161,10 @@ builder.Services.AddScoped<SysDictGroupService>();
 builder.Services.AddScoped<HolidayCalendarService>();
 builder.Services.AddScoped<SystemSettingService>();
 
+// 匯率：票據保存時折算、匯率頁同步與回填
+builder.Services.AddScoped<ExchangeRateRepository>();
+builder.Services.AddScoped<ExchangeRateService>();
+
 // 假期日曆：1823 公眾假期 ical，只在管理員手動同步時調用
 builder.Services.AddHttpClient<PublicHolidayClient>(client =>
 {
