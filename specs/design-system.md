@@ -75,6 +75,23 @@
 
 ---
 
+## 日期與時間格式（強制）
+
+- **時區**：全站一律按**北京時間（UTC+08:00）**顯示與輸入，不跟瀏覽器時區走。後端存 `timestamptz`（絕對時刻）；前端只用 `frontend/src/utils/time.ts` 的函數換算，禁止直接用 `new Date().getFullYear()` / `getHours()` / `Intl.DateTimeFormat` 不帶時區 / `toLocaleString` 這類本地時區方法。
+- **只允許兩種格式，不許有第三種**：
+
+| 精度 | 格式 | 例子 |
+|------|------|------|
+| 日期 | `YYYY-MM-DD` | `2026-12-04` |
+| 日期時間 | `YYYY-MM-DD HH:mm:ss` | `2026-10-14 09:13:00` |
+
+- 空值：日期回空字串，日期時間回 `—`。
+- **不要**用「2026年12月4日」「上午12:00」「12/04/2026」「2026-12-04T09:13:00Z」等任何其他寫法。
+- `utils/time.ts` 出口：`formatBeijingDate(value)`（日期精度）、`formatBeijingDateTime(value)`（時間精度）、`beijingDayStart(str)`（日期篩選轉 UTC 當天 00:00）、`addBeijingDays(str, n)`、`beijingParts(value)`（自組字串時用）。
+- Element Plus 日期篩選 `value-format="YYYY-MM-DD"`；需要日期時間輸入用 `type="datetime"` + `format="YYYY-MM-DD HH:mm:ss"`，送入前用 `utils/time.ts` 轉 ISO。
+
+---
+
 ## 組件風格（Element Plus 定制）
 
 - **圓角**：卡片 / 輸入框 / 按鈕 8px，標籤等小元素 6px
