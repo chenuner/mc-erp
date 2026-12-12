@@ -41,6 +41,7 @@ const activeMenu = computed(() => {
   if (route.path === '/') return 'dashboard'
   if (route.path === '/system/basis/holidays') return 'system-holidays'
   if (route.path === '/system/basis/settings') return 'system-settings'
+  if (route.path === '/system/basis/exchange-rates') return 'system-exchange-rates'
   if (route.path.startsWith('/system/')) return 'system'
   return route.name as string
 })
@@ -97,6 +98,10 @@ async function handleLogout() {
             <el-menu-item index="system-settings" @click="router.push('/system/basis/settings')">
               <AppIcon name="settings" :size="18" />
               <template #title>共用設定</template>
+            </el-menu-item>
+            <el-menu-item index="system-exchange-rates" @click="router.push('/system/basis/exchange-rates')">
+              <AppIcon name="banknote" :size="18" />
+              <template #title>匯率管理</template>
             </el-menu-item>
           </el-sub-menu>
         </el-sub-menu>

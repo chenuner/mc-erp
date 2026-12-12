@@ -58,6 +58,12 @@ const router = createRouter({
           meta: { title: '共用設定' },
         },
         {
+          path: 'system/basis/exchange-rates',
+          name: 'system-exchange-rates',
+          component: () => import('@/views/system/ExchangeRatesView.vue'),
+          meta: { title: '匯率管理' },
+        },
+        {
           path: 'system/categories',
           name: 'system-categories',
           component: () => import('@/views/system/CategoriesView.vue'),

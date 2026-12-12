@@ -199,3 +199,48 @@ export async function getEffectiveSystemSettings(): Promise<SystemSettingItem[]>
 export async function updateSystemSettings(settings: Record<string, string | null>): Promise<void> {
   await request.put('/system/settings', { values: settings })
 }
+
+/** 匯率一列：1 單位 Currency = RateToHkd 港元。 */
+export interface ExchangeRateRow {
+  date: string
+  currency: string
+  rateToHkd: number
+  source: string
+  fetchedAt: string
+}
+
+export interface ExchangeRateListResponse {
+  items: ExchangeRateRow[]
+  pendingReceipts: number
+  lastFetchedAt: string | null
+}
+
+/** 手動同步結果：stored 是新寫入、skipped 是已存在、failedDays 是整幣種抓取失敗的天數。 */
+export interface SyncExchangeRatesResult {
+  stored: number
+  skipped: number
+  failedDays: number
+}
+
+/** 回填結果：updated 已補、stillPending 仍缺、failed 匯率拿不到。 */
+export interface BackfillHkdResult {
+  updated: number
+  stillPending: number
+  failed: number
+}
+
+export async function listExchangeRates(params: {
+  from: string
+  to: string
+  currency?: string
+}): Promise<ExchangeRateListResponse> {
+  return (await request.get('/system/exchange-rates', { params })) as ExchangeRateListResponse
+}
+
+export async function syncExchangeRates(payload: { from: string; to: string }): Promise<SyncExchangeRatesResult> {
+  return (await request.post('/system/exchange-rates/sync', payload)) as SyncExchangeRatesResult
+}
+
+export async function backfillReceiptHkd(payload: { from?: string; to?: string }): Promise<BackfillHkdResult> {
+  return (await request.post('/system/exchange-rates/backfill', payload)) as BackfillHkdResult
+}
