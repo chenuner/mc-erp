@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { ElLoading, ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import AppIcon from '@/components/AppIcon.vue'
+import AppPagination from '@/components/AppPagination.vue'
 import { useAuthStore } from '@/stores/auth'
 import {
   confirmCardScan, createWorker, deleteCardScan, deletePunches, deleteWorker, getCardScan, listCardScans,
@@ -1076,8 +1077,7 @@ const percent = (field: OcrField<unknown>) => field.confidence == null ? '—' :
             : '暫無考勤卡掃描記錄，可按右上角「拍照識別考勤卡」上傳'" :image-size="72" />
         </template>
       </el-table>
-      <el-pagination v-model:current-page="page" v-model:page-size="pageSize" :total="total" :page-sizes="[20, 50, 100]"
-        layout="total, sizes, prev, pager, next" :pager-count="5" class="pagination" />
+      <AppPagination v-model:current-page="page" v-model:page-size="pageSize" :total="total" />
     </div>
 
     <el-dialog v-model="cardDialog" title="考勤卡識別結果" width="min(940px, calc(100vw - 32px))" @closed="closeCard">
@@ -1375,13 +1375,12 @@ const percent = (field: OcrField<unknown>) => field.confidence == null ? '—' :
 /* 明細的「總數」欄：這是主管最常看的一欄，加粗標出來 */
 .col-highlight { font-weight: 700; }
 .num { font-variant-numeric: tabular-nums; }
-.pagination { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 16px 0; }
+
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
 .form-grid :deep(.el-input-number) { width: 100%; }
 :global(.attendance-dialog) { max-width: calc(100vw - 32px); }
 @media (max-width: 600px) {
   .filter-field { width: 100%; }
-  .pagination { justify-content: flex-start; }
   .form-grid { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

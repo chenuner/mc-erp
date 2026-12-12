@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElLoading, ElMessage, ElMessageBox, type UploadFiles, type UploadInstance, type UploadRequestOptions } from 'element-plus'
 import AppIcon from '@/components/AppIcon.vue'
+import AppPagination from '@/components/AppPagination.vue'
 import DictTreeSelect from '@/components/DictTreeSelect.vue'
 import { type SysDictDto, type SysDictGroupDto } from '@/api/system'
 import { dictText } from '@/utils/dicts'
@@ -43,7 +44,7 @@ async function fetchDicts() {
 const fileLoading = ref(false)
 const files = ref<FileDto[]>([])
 const page = ref(1)
-const pageSize = 20
+const pageSize = ref(20)
 const total = ref(0)
 const viewMode = ref<ViewMode>('list')
 
@@ -76,7 +77,7 @@ function fileTypeInfo(contentType: string, name: string): FileTypeInfo {
 async function fetchFiles() {
   fileLoading.value = true
   try {
-    const result = await listFiles(filterType.value || undefined, page.value, pageSize)
+    const result = await listFiles(filterType.value || undefined, page.value, pageSize.value)
     files.value = result.items
     total.value = result.total
   } catch {
@@ -91,6 +92,12 @@ async function changePage(next: number) {
   if (next === page.value) return
   clearThumbs()
   page.value = next
+  await fetchFiles()
+}
+
+async function changePageSize() {
+  clearThumbs()
+  page.value = 1
   await fetchFiles()
 }
 
@@ -548,16 +555,13 @@ onMounted(async () => {
     </div>
 
     <!-- 分頁：列表和網格共用同一份資料 -->
-    <div v-if="total > pageSize" class="pager">
-      <el-pagination
-        :current-page="page"
-        :page-size="pageSize"
-        :total="total"
-        layout="total, prev, pager, next"
-        background
-        @current-change="changePage"
-      />
-    </div>
+    <AppPagination
+      v-model:current-page="page"
+      v-model:page-size="pageSize"
+      :total="total"
+      @current-change="changePage"
+      @size-change="changePageSize"
+    />
 
     <!-- 上傳 -->
     <el-dialog
@@ -677,12 +681,6 @@ onMounted(async () => {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 16px;
-}
-
-.pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 12px;
 }
 
 .file-card {

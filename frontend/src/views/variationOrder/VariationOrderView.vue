@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppIcon from '@/components/AppIcon.vue'
+import AppPagination from '@/components/AppPagination.vue'
 import DictTreeSelect from '@/components/DictTreeSelect.vue'
 import PhotoThumb from '@/components/variationOrder/PhotoThumb.vue'
 import VariationOrderFormDialog from '@/views/variationOrder/VariationOrderFormDialog.vue'
@@ -186,8 +187,8 @@ onMounted(async () => {
           </template>
         </el-table-column>
       </el-table>
-      <el-pagination v-model:current-page="page" :page-size="pageSize" :total="total"
-        layout="prev, pager, next" @current-change="load()" />
+      <AppPagination v-model:current-page="page" v-model:page-size="pageSize" :total="total"
+        @current-change="load()" @size-change="load(true)" />
     </section>
 
     <el-dialog v-model="detailVisible" title="變更單據詳情" width="min(680px, calc(100vw - 32px))">
@@ -237,7 +238,7 @@ onMounted(async () => {
 .filter-actions :deep(.el-button + .el-button) { margin-left: 8px; }
 .results { background: var(--el-bg-color); border-top: 1px solid var(--el-border-color); min-width: 0; }
 .result-heading { padding: 12px 16px; }
-.el-pagination { padding: 16px 0; justify-content: flex-end; flex-wrap: wrap; }
+
 .detail-body { min-height: 120px; }
 .photo-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
 .photo-block { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }

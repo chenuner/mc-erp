@@ -190,19 +190,25 @@ onBeforeUnmount(() => {
           <colgroup>
             <col class="info-label" />
             <col />
-            <col class="info-label" />
-            <col />
+            <col class="info-label info-label-wide" />
+            <col class="info-value" />
           </colgroup>
           <tbody>
             <tr>
               <th>To:</th>
               <td>{{ header.to }}</td>
-              <th>Ref. No.:</th>
-              <td>{{ header.ref }}</td>
+              <td class="info-spacer"></td>
+              <td class="info-spacer"></td>
             </tr>
             <tr>
               <th>Attn:</th>
               <td>{{ header.attn }}</td>
+              <td class="info-spacer"></td>
+              <td class="info-spacer"></td>
+            </tr>
+            <tr>
+              <th>Ref. No.:</th>
+              <td>{{ header.ref }}</td>
               <th>Date:</th>
               <td>{{ header.date }}</td>
             </tr>
@@ -253,7 +259,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="signature">
           <div>{{ signaturePrefix }}</div>
-          <div>{{ signatureCompanyName }}</div>
+          <div class="signature-company">{{ signatureCompanyName }}</div>
           <div class="signature-marks">
             <img v-if="signatureUrl" class="signature-image" :src="signatureUrl" alt="簽名" />
             <img v-if="chopUrl" class="chop-image" :src="chopUrl" alt="公司章" />
@@ -280,51 +286,56 @@ onBeforeUnmount(() => {
   background: #fff; border-radius: 8px; text-align: center; color: var(--el-text-color-secondary); }
 
 @page { size: A4; margin: 0; }
-.a4-page { display: flex; flex-direction: column; width: 210mm; min-height: 297mm; padding: 12mm 14mm 14mm;
+.a4-page { display: flex; flex-direction: column; width: 210mm; min-height: 297mm; padding: 12mm 14mm 12mm;
   box-sizing: border-box; page-break-after: always; background: #fff;
+  color: #000; font-family: "Times New Roman", "SimSun", "Songti SC", "STSong", serif;
   print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 .a4-page:last-child { page-break-after: auto; }
 
-.letterhead { display: flex; align-items: center; gap: 5mm; padding-bottom: 3mm;
+.letterhead { display: flex; align-items: center; gap: 6mm; padding-bottom: 3.5mm;
   border-bottom: 3px double #000; }
-.logo { width: auto; height: 18mm; object-fit: contain; }
+.logo { width: auto; height: 20mm; object-fit: contain; }
 .company { display: flex; flex-direction: column; gap: 1mm; }
-.company-cn { font-size: 18pt; font-weight: 700; letter-spacing: 0.06em; }
-.company-en { font-size: 10pt; letter-spacing: 0.04em; }
+.company-cn { font-size: 20pt; font-weight: 700; letter-spacing: 0.04em; line-height: 1.15; }
+.company-en { font-size: 10pt; letter-spacing: 0.05em; }
 
-.info-table { width: 100%; margin-top: 5mm; border-collapse: collapse; table-layout: fixed;
+.info-table { width: 100%; margin-top: 4.5mm; border-collapse: collapse; table-layout: fixed;
   border-top: 3px double #000; border-bottom: 3px double #000; }
-.info-table th, .info-table td { padding: 1.8mm 2mm; border: 0; text-align: left;
-  vertical-align: top; font-size: 10.5pt; }
-.info-table th { font-weight: 700; }
-.info-table col.info-label { width: 18mm; }
+.info-table th, .info-table td { padding: 2mm 2.5mm; border: 0; text-align: left;
+  vertical-align: top; font-size: 10.5pt; line-height: 1.35; }
+.info-table th { font-weight: 700; white-space: nowrap; }
+.info-table col.info-label { width: 22mm; }
+.info-table col.info-label-wide { width: 25mm; }
+.info-table col.info-value { width: 57mm; }
 .info-table tr + tr th, .info-table tr + tr td { border-top: 1px solid #000; }
 .info-table th:nth-child(3), .info-table td:nth-child(3) { border-left: 1px solid #000; }
-.project-line { display: flex; gap: 2mm; margin-top: 2.5mm; padding-bottom: 1mm;
-  border-bottom: 1px solid #000; font-size: 10.5pt; }
+.project-line { display: flex; gap: 2mm; margin-top: 2mm; padding-bottom: 2mm;
+  border-bottom: 1px solid #000; font-size: 11pt; }
 .project-label { flex: none; font-weight: 700; }
 .project-text { flex: 1; min-height: 1.4em; }
 
-.grid { width: 100%; margin-top: 5mm; border-collapse: collapse; table-layout: fixed; }
+.grid { width: 100%; margin-top: 6mm; border-collapse: collapse; table-layout: fixed; }
 .grid th, .grid td { border: 1px solid #000; padding: 1.5mm; vertical-align: top; }
-.grid th { padding: 2mm 1.5mm; font-size: 10.5pt; font-weight: 700; text-align: center; }
-.grid tbody td { height: 64mm; font-size: 10.5pt; }
-.grid td img { max-width: 100%; max-height: 62mm; object-fit: contain; display: block; margin: auto; }
+.grid th { padding: 2.2mm 1.5mm; font-size: 10.5pt; font-weight: 700; text-align: center; }
+.grid tbody td { height: 60mm; font-size: 10.5pt; }
+.grid td.before, .grid td.after { padding: 1mm; }
+.grid td img { width: 100%; height: 58mm; object-fit: cover; object-position: center; display: block; margin: auto; }
 .index { width: 10mm; text-align: center; }
-.before, .after { width: 56mm; }
-.remark { width: 56mm; font-size: 10pt; }
+.before, .after { width: 55mm; }
+.remark { width: 58mm; font-size: 10pt; line-height: 1.45; }
 .grid tr { page-break-inside: avoid; }
 .event-at { margin-bottom: 1.5mm; color: #333; font-size: 9pt; }
-.labor { margin-top: 1.5mm; }
+.labor { margin-top: 2mm; }
 
-.summary-signature { margin-top: 8mm; }
-.summary-box { padding: 4mm; border: 1px solid #000; font-size: 11pt; }
-.signature { display: flex; flex-direction: column; gap: 3mm; margin-top: 18mm; font-size: 10.5pt; }
-/* 無圖也留 22mm 佔位，橫線與底部標籤不會跳位。 */
-.signature-marks { display: flex; align-items: flex-end; gap: 10mm; min-height: 22mm; }
-.signature-image { max-width: 55mm; max-height: 22mm; object-fit: contain; }
+.summary-signature { margin-top: 7mm; page-break-inside: avoid; }
+.summary-box { padding: 3.5mm 4mm; border: 1px solid #000; font-size: 11pt; text-align: center; }
+.signature { display: flex; flex-direction: column; gap: 2mm; margin-top: 14mm; font-size: 10.5pt; }
+.signature-company { font-weight: 700; }
+/* 無圖也留 24mm 佔位，橫線與底部標籤不會跳位。 */
+.signature-marks { display: flex; align-items: flex-end; gap: 12mm; min-height: 24mm; }
+.signature-image { max-width: 55mm; max-height: 24mm; object-fit: contain; }
 .chop-image { max-width: 30mm; max-height: 30mm; object-fit: contain; }
-.signature-line { width: 62mm; height: 14mm; border-bottom: 1px solid #000; }
+.signature-line { width: 55mm; height: 0; margin-top: 3mm; border-bottom: 1px solid #000; }
 .page-footer { margin-top: auto; padding-top: 4mm; text-align: center; font-size: 9pt; }
 
 @media print {
