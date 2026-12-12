@@ -1,7 +1,7 @@
 # 工作台支出儀表盤 設計規格
 
 - 日期：2026-12-12
-- 狀態：已確認（2026-12-12，決策見 §7）
+- 狀態：已實作（2026-12-12，決策見 §7；實作 commit `f774568`..`a97d262` + `31b95a7`）
 - 相關文檔：[design-system.md](../../../specs/design-system.md)、[accounting.md](../../../specs/domain/accounting.md)、[status.md](../../../specs/status.md)
 
 ## 1. 背景與目標

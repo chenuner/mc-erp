@@ -99,8 +99,8 @@ backend/
 │   │   ├── Entities/           # AttendanceRecord / MonthlyWorkSummary / Worker / AttendanceCardScan / AttendanceCardPunch（地盤和職位都用系統字典，沒有獨立實體）
 │   │   └── Repositories/       # IAttendanceRepository（只負責員工 CRUD；打卡明細與薪酬表的查詢在 AttendanceTableService 直接用 DbContext）
 │   ├── Accounting/
-│   │   ├── Endpoints/          # 收據上傳 / 識別 / 保存 / 匯出
-│   │   ├── Services/           # ReceiptService / AccountingFileProtectionService
+│   │   ├── Endpoints/          # 收據上傳 / 識別 / 保存 / 匯出 / 工作台支出統計（/stats/spending）
+│   │   ├── Services/           # ReceiptService（含工作台支出統計）/ SpendingMonth / SpendingStats / AccountingFileProtectionService
 │   │   ├── Entities/           # Receipt
 │   │   └── Repositories/       # ReceiptRepository
 │   ├── VariationOrder/
