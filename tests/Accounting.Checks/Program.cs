@@ -17,6 +17,13 @@ void Check(bool condition, string message)
     checks++;
 }
 
+void Throws(Action action, string message)
+{
+    try { action(); }
+    catch (InvalidOperationException) { checks++; return; }
+    throw new InvalidOperationException(message);
+}
+
 OcrResult Parse(string json, string type, double threshold = AzureDocumentOcrService.ConfidenceThreshold)
 {
     var sdkResult = ModelReaderWriter.Read<AnalyzeResult>(BinaryData.FromString(json))
@@ -161,5 +168,18 @@ Check(SysDictService.SubtreeIds(subtreeRoot.Id, [subtreeRoot, subtreeChild, subt
     "Cyclic parent links cannot loop the subtree walk");
 Check(FileService.FileTypeGroups.Contains("AccountingVariationOrder"),
     "variation photo type is a storage category");
+// 共用設定：純函數（DB/API/seed/fileId/換圖清理在 --integration）
+Check(SystemSettingLogic.EffectiveText(null, "default") == "default", "null text falls back");
+Check(SystemSettingLogic.EffectiveText("   ", "default") == "default", "blank text falls back");
+Check(SystemSettingLogic.EffectiveText(" custom ", "default") == "custom", "custom text wins and trims");
+Check(SystemSettingLogic.NormalizeText("x", 200) == "x", "text under limit kept");
+Throws(() => SystemSettingLogic.NormalizeText(new string('x', 201), 200), "text over 200 rejected");
+var fileId = Guid.NewGuid();
+Check(SystemSettingLogic.ParseFileId(fileId.ToString()) == fileId, "valid file id parsed");
+Check(SystemSettingLogic.ParseFileId("not-a-guid") is null, "invalid file id rejected");
+Check(SystemSettingLogic.ResolveLabel(null, "公司中文名") == "公司中文名", "missing db label uses definition");
+Check(SystemSettingLogic.ResolveLabel("自訂", "公司中文名") == "自訂", "db label wins");
+Check(SettingDefinitions.All.Count == 8 && SettingDefinitions.ByKey["LogoFileId"].FileCode == "logo", "8 definitions and logo code");
+Check(SystemSettingLogic.ImageSizeAllowed(4 * 1024 * 1024) && !SystemSettingLogic.ImageSizeAllowed(4 * 1024 * 1024 + 1), "image limit is 4MB");
 Console.WriteLine($"PASS: {checks} accounting checks (no Azure calls)");
 if (args.Contains("--integration")) await IntegrationChecks.RunAsync();

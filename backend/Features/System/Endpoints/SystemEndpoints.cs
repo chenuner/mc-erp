@@ -32,6 +32,11 @@ public static class SystemEndpoints
         group.MapPut("/dicts/reorder", ReorderSysDictsAsync).RequireAuthorization("admin");
         group.MapPut("/dicts/{id:guid}", UpdateSysDictAsync).RequireAuthorization("admin");
         group.MapDelete("/dicts/{id:guid}", DeleteSysDictAsync).RequireAuthorization("admin");
+
+        // 共用設定（公司資料／公司章簽名圖）
+        group.MapGet("/settings", GetSystemSettingsAsync).RequireAuthorization("admin");
+        group.MapGet("/settings/effective", GetEffectiveSettingsAsync).RequireAuthorization("admin");
+        group.MapPut("/settings", SaveSystemSettingsAsync).RequireAuthorization("admin");
     }
 
     private static async Task<Ok<List<SysDictGroupDto>>> ListSysDictGroupsAsync(
@@ -118,6 +123,22 @@ public static class SystemEndpoints
         {
             return TypedResults.Problem(exception.Message, statusCode: 409);
         }
+    }
+
+    private static async Task<Ok<SystemSettingsResponse>> GetSystemSettingsAsync(
+        SystemSettingService svc, CancellationToken ct = default)
+        => TypedResults.Ok(new SystemSettingsResponse(await svc.GetRawAsync(ct)));
+
+    private static async Task<Ok<SystemSettingsResponse>> GetEffectiveSettingsAsync(
+        SystemSettingService svc, CancellationToken ct = default)
+        => TypedResults.Ok(new SystemSettingsResponse(await svc.GetEffectiveAsync(ct)));
+
+    private static async Task<Ok<SystemSettingsResponse>> SaveSystemSettingsAsync(
+        UpdateSystemSettingsRequest req, SystemSettingService svc, CancellationToken ct = default)
+    {
+        // 沒帶 values（或傳 null）代表什麼都不改
+        await svc.SaveAsync(req.Values ?? new Dictionary<string, string?>(), ct);
+        return TypedResults.Ok(new SystemSettingsResponse(await svc.GetRawAsync(ct)));
     }
 
     private static SysDictGroupDto ToDto(SysDictGroupSummary summary)

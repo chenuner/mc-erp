@@ -3,7 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import { getFileBlob } from '@/api/storage'
+import { getEffectiveSystemSettings } from '@/api/system'
 import { variationOrdersForExport, type VariationOrderExportItem } from '@/api/variationOrder'
+import { EFFECTIVE_DEFAULTS, effectiveText, resolveDocumentAssets } from '@/utils/documentSettings'
 import { formatDateTime, paginateVariationOrder } from '@/utils/variationOrderPrint'
 
 /**
@@ -43,6 +45,65 @@ const afterUrls = ref<Record<string, string>>({})
 const objectUrls: string[] = []
 let disposed = false
 
+/**
+ * 共用設定（effective）：文字已由後端補預設，這裡再用 EFFECTIVE_DEFAULTS 兜底，
+ * 確保設定 API 失敗、資料為空或回應缺 key 時仍是原本的公司抬頭與簽名文字。
+ */
+const settings = ref<Record<string, string | null>>({})
+const companyNameZh = computed(() =>
+  effectiveText(settings.value.CompanyNameZh, EFFECTIVE_DEFAULTS.CompanyNameZh),
+)
+const companyNameEn = computed(() =>
+  effectiveText(settings.value.CompanyNameEn, EFFECTIVE_DEFAULTS.CompanyNameEn),
+)
+const signaturePrefix = computed(() =>
+  effectiveText(settings.value.VOSignaturePrefix, EFFECTIVE_DEFAULTS.VOSignaturePrefix),
+)
+const signatureCompanyName = computed(() =>
+  effectiveText(settings.value.VOSignatureCompanyName, EFFECTIVE_DEFAULTS.VOSignatureCompanyName),
+)
+const signatureLabel = computed(() =>
+  effectiveText(settings.value.VOSignatureLabel, EFFECTIVE_DEFAULTS.VOSignatureLabel),
+)
+
+/** Logo 一定有圖：沒設定或載入失敗都保留內建檔。 */
+const logoUrl = ref('/msucce-logo.png')
+/** 簽名／章是選配：沒設定或載入失敗就留白，靠 .signature-marks 的 min-height 佔位。 */
+const signatureUrl = ref('')
+const chopUrl = ref('')
+
+async function loadSettingImage(fileId: string | null, target: Ref<string>) {
+  if (!fileId) return
+  try {
+    const blob = await getFileBlob(fileId)
+    if (disposed) return
+    const url = URL.createObjectURL(blob)
+    objectUrls.push(url)
+    target.value = url
+  } catch {
+    /* 圖片失敗不影響列印；logo 保留預設，簽名／章留白 */
+  }
+}
+
+/** 讀 effective 設定；任何失敗都吞掉，整頁照常以常數 fallback 列印。 */
+async function loadSettings() {
+  try {
+    const rows = await getEffectiveSystemSettings()
+    if (disposed) return
+    const values: Record<string, string | null> = {}
+    for (const row of rows) values[row.key] = row.value
+    settings.value = values
+    const assets = resolveDocumentAssets(values)
+    await Promise.all([
+      loadSettingImage(assets.logo, logoUrl),
+      loadSettingImage(assets.signature, signatureUrl),
+      loadSettingImage(assets.chop, chopUrl),
+    ])
+  } catch {
+    /* 設定載入失敗：保留常數 fallback 與預設 logo，不令整頁失敗 */
+  }
+}
+
 async function loadPhoto(fileId: string | null, target: Ref<Record<string, string>>, itemId: string) {
   if (!fileId) return
   try {
@@ -65,6 +126,8 @@ function backToList() {
 }
 
 onMounted(async () => {
+  // 設定與單據並行；設定失敗不會 reject（loadSettings 自己吞錯），所以可安全 await。
+  const settingsPromise = loadSettings()
   if (!siteCategoryId) {
     errorMessage.value = '缺少地盤參數，無法列印。'
     loading.value = false
@@ -85,6 +148,8 @@ onMounted(async () => {
   } catch {
     if (!disposed) errorMessage.value = '載入變更單據失敗。'
   } finally {
+    // 兩個請求同時開始、都在畫面落地前完成，避免先印預設值再跳成設定值。
+    await settingsPromise
     if (!disposed) loading.value = false
   }
 })
@@ -113,10 +178,10 @@ onBeforeUnmount(() => {
     <template v-else>
     <section v-for="(page, pageIndex) in pages" :key="pageIndex" class="a4-page">
       <header class="letterhead">
-        <img class="logo" src="/msucce-logo.png" alt="MSUCCE" />
+        <img class="logo" :src="logoUrl" alt="MSUCCE" />
         <div class="company">
-          <span class="company-cn">銘成工程有限公司</span>
-          <span class="company-en">MSUCCE ENGINEERING CO. LIMITED</span>
+          <span class="company-cn">{{ companyNameZh }}</span>
+          <span class="company-en">{{ companyNameEn }}</span>
         </div>
       </header>
 
@@ -187,10 +252,14 @@ onBeforeUnmount(() => {
           以上更改均已起貨<template v-if="totalLabor > 0">，所需工數總和為 {{ totalLabor }} 工</template>
         </div>
         <div class="signature">
-          <div>For and on behalf of</div>
-          <div>Msucce Engineering CO., Ltd</div>
+          <div>{{ signaturePrefix }}</div>
+          <div>{{ signatureCompanyName }}</div>
+          <div class="signature-marks">
+            <img v-if="signatureUrl" class="signature-image" :src="signatureUrl" alt="簽名" />
+            <img v-if="chopUrl" class="chop-image" :src="chopUrl" alt="公司章" />
+          </div>
           <div class="signature-line"></div>
-          <div>(Company Chop &amp; Signature)</div>
+          <div>{{ signatureLabel }}</div>
         </div>
       </div>
 
@@ -251,6 +320,10 @@ onBeforeUnmount(() => {
 .summary-signature { margin-top: 8mm; }
 .summary-box { padding: 4mm; border: 1px solid #000; font-size: 11pt; }
 .signature { display: flex; flex-direction: column; gap: 3mm; margin-top: 18mm; font-size: 10.5pt; }
+/* 無圖也留 22mm 佔位，橫線與底部標籤不會跳位。 */
+.signature-marks { display: flex; align-items: flex-end; gap: 10mm; min-height: 22mm; }
+.signature-image { max-width: 55mm; max-height: 22mm; object-fit: contain; }
+.chop-image { max-width: 30mm; max-height: 30mm; object-fit: contain; }
 .signature-line { width: 62mm; height: 14mm; border-bottom: 1px solid #000; }
 .page-footer { margin-top: auto; padding-top: 4mm; text-align: center; font-size: 9pt; }
 

@@ -795,6 +795,35 @@ namespace MC.Erp.Migrations
                     b.ToTable("sys_dict_group", (string)null);
                 });
 
+            modelBuilder.Entity("MC.Erp.Features.System.Entities.SystemSetting", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("GroupCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Value")
+                        .HasColumnType("text");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("sys_settings", (string)null);
+                });
+
             modelBuilder.Entity("MC.Erp.Features.VariationOrder.Entities.VariationOrder", b =>
                 {
                     b.Property<Guid>("Id")

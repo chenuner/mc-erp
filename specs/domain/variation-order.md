@@ -3,6 +3,8 @@
 > 工地「變更前 / 變更後」照片、備註、事件時間、地盤的扁平記錄；按地盤 + 可選日期匯出成 A4 PDF。
 >
 > 菜單與「會計收據」**同級（兄弟，不是子菜單）**；後端獨立 `Features/VariationOrder` / `/api/variation-orders`。只有 Admin。
+>
+> 列印信頭與簽名區的文字／圖片讀「共用設定」（`sys_settings`）；空值回內建預設，不影響 To/Attn/Ref/Date/Project、表格與分頁。
 
 ---
 
@@ -144,12 +146,21 @@ Body：`siteCategoryDictId`（必填）、`eventAt?`、`beforeAt?`、`afterAt?`�
 
 - 讀 query（`siteCategoryId` 必填，日期可缺）→ `for-export` → 0 條「沒有資料」；逐張 `getFileBlob` 建 object URL（失敗留白）；卸載 revoke。
 - 純函數 `paginateVariationOrder(items, rowsPerPage=2)`：每頁 2 行；最後一頁剛好 2 行 → 額外 0 行簽名頁；1 行 → 同頁放合計／簽名；回 `{ rows, showSummary }`。
-- 每頁信頭 `/msucce-logo.png` + 「銘成工程有限公司」+ 英文名。
+- 每頁信頭讀共用設定：`LogoFileId`（失敗／未設回 `/msucce-logo.png`）＋ `CompanyNameZh` ＋ `CompanyNameEn`（空值回內建預設）。
 - 第 1 頁 To/Attn/Ref/Date 雙線表（Attn 空保留行）+ Project 細線；表格表頭 `# | Before | After | Remark` 只在第 1 頁；行號全域遞增；續頁不重複表頭。
 - 每行：EventAt 小字（有才顯示）→ Remark（有才顯示）→「所需 N 工」（`LaborDays` 非 null 才顯示）；空圖留白；行高 64mm。
-- 最後／簽名頁：合計框「以上更改均已起貨」+ 有工數則「，所需工數總和為 N 工」；簽名區 `For and on behalf of` / `Msucce Engineering CO., Ltd` / 空白線 / `(Company Chop & Signature)`；頁腳只有數字頁碼。
+- 最後／簽名頁：合計框「以上更改均已起貨」+ 有工數則「，所需工數總和為 N 工」；簽名區 `VOSignaturePrefix` / `VOSignatureCompanyName` / 簽名圖（左，max 55×22mm）＋公司章（右，max 30×30mm）/ 空白線 / `VOSignatureLabel`；無圖留白但保留 22mm 佔位；頁腳只有數字頁碼。
 - CSS：`@page A4 margin 0`；`.a4-page` 210×297mm、padding 12/14/14mm、`page-break-after`；表格 fixed、欄寬 10/56/56/56mm；圖片 `max-height: 62mm; object-fit: contain`；列印隱藏 `.no-print`。
 - 工具列：列印／另存 PDF（`window.print()`）、返回 `/variation-orders`、提示 A4／關閉頁眉頁腳；不自動列印。
+
+### 共用設定（列印）
+
+- 列印頁與單據資料並行 `getEffectiveSystemSettings()`；文字後端已補預設，前端再用 `EFFECTIVE_DEFAULTS` 兜底，API 失敗時整頁照常以常數 fallback 列印。
+- 信頭：`CompanyNameZh` / `CompanyNameEn` / `LogoFileId`；Logo 未設或 blob 失敗保留 `/msucce-logo.png`。
+- 簽名區：`VOSignaturePrefix` / `VOSignatureCompanyName` / `SignatureFileId`（左）/ `ChopFileId`（右）/ `VOSignatureLabel`；簽名／章圖片失敗留白。
+- 圖片用 `getFileBlob` + object URL，卸載一併 revoke；`resolveDocumentAssets` 把三個 key 映射到 `logo` / `signature` / `chop`。
+- 實機 3 條記錄 = **2 頁**：第 1 頁信頭＋表頭＋2 行，第 2 頁第 3 行＋合計＋簽名；改動簽名區後仍須維持 2 頁。
+- 設定只覆蓋信頭／簽名區；To/Attn/Ref/Date/Project、表格與分頁 CSS 不動。
 
 ---
 
@@ -174,6 +185,7 @@ pwsh -File scripts/check-docs.ps1
 ```
 
 - 後端 Checks：只有 Before／只有 After／兩張都空／無備註／無事件時間可存；缺地盤 400；Remark 超 2000 400；照片不存在／類型錯／非圖片／>4MB／被別條用 400；日期邊界、null 規則、排序、版本 409、刪除清理、匯出 0 條／不限筆數、非 Admin 403。
+- 共用設定：8 key seed、raw 與 effective 的分別、`PUT` 只改有帶的 key、圖片 key／分類／存在性／4MB 驗證、換圖清舊檔、非 Admin 403（`--integration`）。
 - 前端純函數：0 → 空、1 → 1 頁、2 → 2 頁、3 → 2 頁、4 → 3 頁、5 → 3 頁（2 行／頁 + 簽名頁）。
 - 手動：A4、每頁信頭、第 1 頁資料區、續頁不重複表頭；空圖／長備註不爆版；合計／簽名／頁碼；另存 PDF 可開；匯出對話框帶入列表篩選；0 條提示。
 
@@ -186,5 +198,5 @@ pwsh -File scripts/check-docs.ps1
 - 後端 PDF、審批／狀態、圖片裁剪／旋轉／OCR。
 - Before/After 各自時間的 UI（只存不用）。
 - 多個地盤一份 PDF。
-- 信頭／簽名／公司章配置頁（本版簽名區空白）。
+- To/Attn/Ref/Date/Project 預設、按地盤／用戶分開的設定、多份單據變體、設定歷史。
 - 新依賴（QuestPDF / iText / pdf-lib / jsPDF / html2canvas 等）。

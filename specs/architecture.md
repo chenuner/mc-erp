@@ -60,7 +60,7 @@
 | **Accounting** | 收據拍照上傳、OCR 識別、支出按地盤分類、年度提取 | Receipt（分類走 System 的 SysDict） | [domain/accounting.md](domain/accounting.md) |
 | **VariationOrder** | 工地變更前/後照片、備註、事件時間、工數；按地盤 + 日期匯出 A4 PDF | VariationOrder（地盤／照片走 System 的 SysDict 與 Storage 的 FileItem） | [domain/variation-order.md](domain/variation-order.md) |
 | **Storage** | 雲盤文件管理、地盤照片存儲、按地盤/時間/事件分類 | FileItem（FilePermission 規劃中） | [domain/storage.md](domain/storage.md) |
-| **System** | 系統字典：分組 + 字典項（支出分類、票據類型、文件類別等可配置項） | SysDictGroup / SysDict | [domain/system-dict.md](domain/system-dict.md) |
+| **System** | 系統字典：分組 + 字典項（支出分類、票據類型、文件類別等可配置項）；共用設定（單表 key-value 的公司／VO 設定） | SysDictGroup / SysDict / SystemSetting | [domain/system-dict.md](domain/system-dict.md) |
 
 ### 模組間通信
 
@@ -112,9 +112,9 @@ backend/
 │   │   ├── Services/           # IFileStorage / LocalFileStorage / FileService
 │   │   └── Entities/           # FileItem
 │   └── System/
-│       ├── Endpoints/          # 字典分組 + 字典項 CRUD / 假期日曆（含 1823 同步）
-│       ├── Services/           # SysDictGroupService / SysDictService / HolidayCalendarService / HolidayRules
-│       ├── Entities/           # SysDictGroup / SysDict（SysDict.ParentId 做分組內的層級，只建導航不建 FK）/ Holiday
+│       ├── Endpoints/          # 字典分組 + 字典項 CRUD / 假期日曆（含 1823 同步）/ 共用設定（raw / effective / PUT）
+│       ├── Services/           # SysDictGroupService / SysDictService / HolidayCalendarService / HolidayRules / SystemSettingService / SettingDefinitions / SystemSettingLogic
+│       ├── Entities/           # SysDictGroup / SysDict（SysDict.ParentId 做分組內的層級，只建導航不建 FK）/ Holiday / SystemSetting
 │       └── Repositories/       # ISysDictGroupRepository / ISysDictRepository + 實現
 └── Data/
     └── ErpDbContext.cs         # 單一 DbContext，所有實體在這裡註冊
@@ -122,11 +122,11 @@ backend/
 frontend/
 ├── src/
 │   ├── api/                    # API 調用（Axios 封裝）
-│   ├── components/             # 通用組件（DictTreeSelect / ImageCropDialog / PhotoThumb…）
-│   ├── views/                  # 頁面
+│   ├── components/             # 通用組件（DictTreeSelect / ImageCropDialog / PhotoThumb / SettingAssetUpload…）
+│   ├── views/                  # 頁面（system/SystemSettingsView 共用設定等）
 │   ├── stores/                 # Pinia stores
 │   ├── router/                 # 路由
-│   ├── utils/                  # 工具函數（dicts.ts / cropImage.ts / imageCompress.ts / receiptDetect.ts / variationOrderPrint.ts）
+│   ├── utils/                  # 工具函數（dicts.ts / cropImage.ts / imageCompress.ts / receiptDetect.ts / variationOrderPrint.ts / documentSettings.ts）
 │   ├── composables/            # 組合式函數
 │   ├── assets/                 # 靜態資源
 │   ├── App.vue
@@ -151,6 +151,8 @@ frontend/
 - **不建外鍵（死規定）**：資料庫一律不建 `FOREIGN KEY` 約束。EF 的導航屬性、`Include()` 聯表 SQL 由模型生成，不依賴資料庫約束；清表、刪資料不受約束順序限制。新增關聯時只加欄位 + `HasOne/HasMany`，若 migration 仍產生 FK，就在同一支 migration 用 `ALTER TABLE ... DROP CONSTRAINT IF EXISTS` 補掉；資料完整性由程式保證（寫入前先查存在）。
 - `accounting_variation_orders`：`site_category_dict_id` 必填，`event_at` / `before_at` / `after_at` 可空；索引 `(site_category_dict_id, event_at)`、`before_photo_id`、`after_photo_id`；硬刪除；無 FK。
 - 變更單據字典：分組 `AccountingVariationOrder`（變更單據照片）+ 項目 `photo`；檔案類別只允許 Admin，與 `Accounting` 同級。
+- 共用設定：單表 `sys_settings`。`Key` varchar(120) PK、`Label` varchar(100) null、`GroupCode` varchar(40) 必填、`Value` text null、`CreatedAt` / `UpdatedAt`；不繼承 `AuditableEntity`、不軟刪除、無 FK。只有 8 個 key，新增設定只加行不改表；圖片 key 存 `storage_files` 的 id（檔案分組 `SystemDocumentAsset`）。
+- 共用設定字典：分組 `SystemDocumentAsset`（系統文件資產，排序 6）+ 項目 `logo` / `signature` / `chop`；SeedData 只建缺項，不改既有項；檔案只允許 Admin，與 `Accounting` 同級。
 
 ---
 

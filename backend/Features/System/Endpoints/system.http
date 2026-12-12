@@ -3,6 +3,7 @@
 @groupId = REPLACE_WITH_GROUP_ID
 @dictId = REPLACE_WITH_DICT_ID
 @holidayId = REPLACE_WITH_HOLIDAY_ID
+@logoFileId = REPLACE_WITH_FILE_ID
 
 ### 分組列表（含字典項數量）
 GET {{baseUrl}}/api/system/dict-groups
@@ -110,3 +111,23 @@ Content-Type: application/json
 ### 刪除（軟刪除，歷史行不顯示）
 DELETE {{baseUrl}}/api/system/holidays/{{holidayId}}
 Authorization: Bearer {{token}}
+
+### 讀共用設定原始值（未存過的 key 為 null）
+GET {{baseUrl}}/api/system/settings
+Authorization: Bearer {{token}}
+
+### 讀共用設定有效值（文字 key 沒存過回預設，圖片 key 沒存過回 null）
+GET {{baseUrl}}/api/system/settings/effective
+Authorization: Bearer {{token}}
+
+### 保存共用設定：只改有帶的 key，值留空即清除；圖片 key 傳 storage/files 上傳後的 id
+PUT {{baseUrl}}/api/system/settings
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "values": {
+    "CompanyNameZh": "銘成工程有限公司",
+    "LogoFileId": "{{logoFileId}}"
+  }
+}
