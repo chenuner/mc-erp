@@ -106,16 +106,16 @@ const cells = computed(() => (stats.value ? buildCalendarCells(stats.value.month
 const today = formatBeijingDate(Date.now())
 
 /** 日曆色深：按當月單日最高支出歸一化到 0–1，0 是沒有支出。 */
-function heatOf(amount: number): string {
+function heatOf(amount: number): number {
   const peak = Math.max(0, ...(stats.value?.daily.map((item) => item.totalHkd) ?? []))
-  return peak > 0 ? String(Math.min(amount / peak, 1)) : '0'
+  return peak > 0 ? Math.min(amount / peak, 1) : 0
 }
 
 const trendOption = computed<EChartsOption>(() => {
   const trend = stats.value?.monthlyTrend ?? []
   return {
     color: ['#1D5BBF'],
-    grid: { left: 8, right: 16, top: 24, bottom: 8, containLabel: true },
+    grid: { left: 16, right: 32, top: 24, bottom: 4, containLabel: true },
     tooltip: {
       trigger: 'axis',
       valueFormatter: (value: unknown) => `HKD ${formatHkd(Number(value))}`,
@@ -126,12 +126,12 @@ const trendOption = computed<EChartsOption>(() => {
       data: trend.map((item) => item.month),
       axisLine: { lineStyle: { color: '#E5E7EB' } },
       axisTick: { show: false },
-      axisLabel: { color: '#6B7280' },
+      axisLabel: { color: '#6B7280', hideOverlap: true, margin: 10 },
     },
     yAxis: {
       type: 'value',
       splitLine: { lineStyle: { color: '#F0F2F5' } },
-      axisLabel: { color: '#6B7280', formatter: (value: number) => formatHkd(value) },
+      axisLabel: { color: '#6B7280', formatter: (value: number) => value.toLocaleString('en-US') },
     },
     series: [{
       type: 'line',
@@ -187,7 +187,7 @@ const categoryOption = computed<EChartsOption>(() => {
 
 const siteOption = computed<EChartsOption>(() => ({
   color: ['#1D5BBF'],
-  grid: { left: 8, right: 56, top: 8, bottom: 8, containLabel: true },
+  grid: { left: 8, right: 96, top: 8, bottom: 8, containLabel: true },
   tooltip: {
     trigger: 'axis',
     axisPointer: { type: 'shadow' },
@@ -196,7 +196,7 @@ const siteOption = computed<EChartsOption>(() => ({
   xAxis: {
     type: 'value',
     splitLine: { lineStyle: { color: '#F0F2F5' } },
-    axisLabel: { color: '#6B7280', formatter: (value: number) => formatHkd(value) },
+    axisLabel: { color: '#6B7280', formatter: (value: number) => value.toLocaleString('en-US') },
   },
   yAxis: {
     type: 'category',
@@ -215,6 +215,7 @@ const siteOption = computed<EChartsOption>(() => ({
     label: {
       show: true,
       position: 'right',
+      distance: 6,
       color: '#6B7280',
       formatter: (params) => `HKD ${formatHkd(Number(params.value ?? 0))}`,
     },
@@ -332,17 +333,17 @@ const siteOption = computed<EChartsOption>(() => ({
         </section>
 
         <!-- 支出趨勢 -->
-        <section class="panel mc-card">
+        <section class="panel panel--trend mc-card">
           <div class="panel-head">
             <h2 class="panel-title">支出趨勢</h2>
             <span class="panel-hint">近 12 個月</span>
           </div>
-          <AppChart v-if="stats && stats.monthlyTrend.some((item) => item.totalHkd > 0)" :option="trendOption" height="260px" />
-          <el-empty v-else description="本月尚無支出記錄" :image-size="80" />
+          <AppChart v-if="stats && stats.monthlyTrend.some((item) => item.totalHkd > 0)" :option="trendOption" height="240px" />
+          <el-empty v-else description="本月尚無支出記錄" :image-size="64" />
         </section>
 
         <!-- 分類排行 -->
-        <section class="panel mc-card">
+        <section class="panel panel--categories mc-card">
           <div class="panel-head">
             <h2 class="panel-title">分類支出排行</h2>
             <span v-if="rank.length" class="panel-hint">
@@ -360,41 +361,50 @@ const siteOption = computed<EChartsOption>(() => ({
               </li>
             </ol>
           </div>
-          <el-empty v-else description="本月尚無支出記錄" :image-size="80" />
+          <el-empty v-else description="本月尚無支出記錄" :image-size="64" />
         </section>
 
         <!-- 支出日曆 -->
-        <section class="panel mc-card">
+        <section class="panel panel--calendar mc-card">
           <div class="panel-head">
             <h2 class="panel-title">支出日曆</h2>
             <span class="panel-hint">每天合計，深色表示金額高</span>
           </div>
-          <div class="calendar">
-            <span v-for="label in weekdays" :key="label" class="calendar-head">{{ label }}</span>
-            <div
-              v-for="(cell, index) in cells"
-              :key="cell.date ?? `blank-${index}`"
-              class="calendar-cell"
-              :class="{ 'is-blank': !cell.date, 'is-filled': cell.date && cell.amount > 0, 'is-today': cell.date === today }"
-              :style="cell.date ? { '--heat': heatOf(cell.amount) } : undefined"
-              :title="cell.date ? (cell.amount > 0 ? `${cell.date}：HKD ${formatHkd(cell.amount)}（${cell.count} 筆）` : `${cell.date}：沒有支出`) : undefined"
-            >
-              <template v-if="cell.date">
-                <span class="cell-day tabular">{{ cell.day }}</span>
-                <span v-if="cell.amount > 0" class="cell-amount tabular">-{{ formatHkd(cell.amount) }}</span>
-              </template>
+          <div class="calendar-wrap">
+            <div class="calendar">
+              <span v-for="label in weekdays" :key="label" class="calendar-head">{{ label }}</span>
+              <div
+                v-for="(cell, index) in cells"
+                :key="cell.date ?? `blank-${index}`"
+                class="calendar-cell"
+                :class="{
+                  'is-blank': !cell.date,
+                  'is-filled': cell.date && cell.amount > 0,
+                  'is-deep': cell.date && cell.amount > 0 && heatOf(cell.amount) >= 0.55,
+                  'is-today': cell.date === today,
+                }"
+                :style="cell.date ? { '--heat': heatOf(cell.amount) } : undefined"
+                :title="cell.date ? (cell.amount > 0 ? `${cell.date}：HKD ${formatHkd(cell.amount)}（${cell.count} 筆）` : `${cell.date}：沒有支出`) : undefined"
+              >
+                <template v-if="cell.date">
+                  <span class="cell-day tabular">{{ cell.day }}</span>
+                  <span v-if="cell.amount > 0" class="cell-amount tabular">-{{ formatHkd(cell.amount) }}</span>
+                </template>
+              </div>
             </div>
           </div>
         </section>
 
         <!-- 地盤排行 -->
-        <section class="panel mc-card">
+        <section class="panel panel--sites mc-card">
           <div class="panel-head">
             <h2 class="panel-title">地盤支出</h2>
             <span class="panel-hint">前 10 個地盤</span>
           </div>
-          <AppChart v-if="sites.length" :option="siteOption" :height="`${Math.max(sites.length * 34 + 60, 160)}px`" />
-          <el-empty v-else description="本月還沒有地盤分類的支出" :image-size="80" />
+          <div class="panel-fill">
+            <AppChart v-if="sites.length" :option="siteOption" height="100%" />
+            <el-empty v-else description="本月還沒有地盤分類的支出" :image-size="64" />
+          </div>
         </section>
       </div>
     </template>
@@ -583,15 +593,72 @@ const siteOption = computed<EChartsOption>(() => ({
 }
 
 .dashboard-body {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.dashboard-body > * {
+  min-width: 0;
 }
 
 .kpi-grid {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 24px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.panel--trend {
+  grid-column: span 8;
+}
+
+.panel--categories {
+  grid-column: span 4;
+}
+
+.panel--calendar {
+  grid-column: span 5;
+}
+
+.panel--sites {
+  grid-column: span 7;
+}
+
+@media (max-width: 1439px) {
+  .panel--trend,
+  .panel--categories {
+    grid-column: span 6;
+  }
+
+  .panel--calendar,
+  .panel--sites {
+    grid-column: 1 / -1;
+  }
+
+  .category-layout {
+    grid-template-columns: minmax(120px, 150px) minmax(0, 1fr);
+    gap: 16px;
+  }
+}
+
+@media (max-width: 1279px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .panel--trend,
+  .panel--categories,
+  .panel--calendar,
+  .panel--sites {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 720px) {
+  .kpi-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .kpi {
@@ -678,7 +745,22 @@ const siteOption = computed<EChartsOption>(() => ({
 }
 
 .panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   padding: 20px 24px;
+}
+
+.panel :deep(.el-empty) {
+  margin: auto 0;
+  padding: 16px 0;
+}
+
+.panel-fill {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  min-height: 160px;
 }
 
 .panel-head {
@@ -702,9 +784,13 @@ const siteOption = computed<EChartsOption>(() => ({
 
 .category-layout {
   display: grid;
-  grid-template-columns: minmax(220px, 320px) 1fr;
-  gap: 24px;
+  grid-template-columns: minmax(150px, 176px) minmax(0, 1fr);
+  gap: 20px;
   align-items: center;
+}
+
+.category-chart {
+  min-width: 0;
 }
 
 .rank-list {
@@ -718,10 +804,10 @@ const siteOption = computed<EChartsOption>(() => ({
 
 .rank-item {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto minmax(96px, auto);
-  gap: 12px;
+  grid-template-columns: 20px minmax(0, 1fr) auto auto;
+  gap: 8px;
   align-items: center;
-  padding: 8px 10px;
+  padding: 7px 8px;
   border-radius: 6px;
 }
 
@@ -744,17 +830,26 @@ const siteOption = computed<EChartsOption>(() => ({
 .rank-count {
   font-size: 12px;
   color: var(--mc-text-secondary);
+  white-space: nowrap;
 }
 
 .rank-amount {
+  min-width: 84px;
   font-weight: 500;
   text-align: right;
 }
 
+.calendar-wrap {
+  display: flex;
+  justify-content: center;
+}
+
 .calendar {
   display: grid;
+  flex: 1;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 8px;
+  max-width: 780px;
 }
 
 .calendar-head {
@@ -768,8 +863,8 @@ const siteOption = computed<EChartsOption>(() => ({
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  min-height: 64px;
-  padding: 8px;
+  min-height: 56px;
+  padding: 6px 8px;
   border-radius: 8px;
   background: #F5F7FA;
 }
@@ -792,9 +887,16 @@ const siteOption = computed<EChartsOption>(() => ({
 }
 
 .cell-amount {
-  font-size: 12px;
+  overflow: hidden;
+  font-size: 11px;
   color: #1D5BBF;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.calendar-cell.is-deep .cell-day,
+.calendar-cell.is-deep .cell-amount {
+  color: #fff;
 }
 
 .tabular {
