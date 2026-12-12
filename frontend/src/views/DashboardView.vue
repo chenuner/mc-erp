@@ -48,13 +48,15 @@ function go(path: string) {
   router.push(path)
 }
 
-/** 北京時間的 `YYYY-MM`，儀表盤默認看當月。 */
+/** 當月 `YYYY-MM`。香港與北京同為 UTC+8，跟後端 `ExchangeRateRules.HkToday` 對齊。 */
 function currentMonth(): string {
   const p = beijingParts(Date.now())
   return `${p.year}-${String(p.month).padStart(2, '0')}`
 }
 
 const month = ref(currentMonth())
+/** 後端拒絕未來月份（400），按鈕直接鎖住，不讓用戶點了才看到錯誤。 */
+const canGoNext = computed(() => month.value < currentMonth())
 const stats = ref<SpendingStatsDto | null>(null)
 const loading = ref(false)
 const error = ref('')
@@ -264,7 +266,13 @@ const siteOption = computed<EChartsOption>(() => ({
             <AppIcon name="chevrons-left" :size="16" />
           </button>
           <span class="month-label">{{ monthLabel(month) }}</span>
-          <button type="button" class="month-btn" aria-label="下一個月" @click="shiftMonth(1)">
+          <button
+            type="button"
+            class="month-btn"
+            aria-label="下一個月"
+            :disabled="!canGoNext"
+            @click="shiftMonth(1)"
+          >
             <AppIcon name="chevrons-right" :size="16" />
           </button>
           <button v-if="month !== currentMonth()" type="button" class="month-today" @click="backToThisMonth">
@@ -547,6 +555,13 @@ const siteOption = computed<EChartsOption>(() => ({
 .month-today:hover {
   background: var(--mc-primary-bg);
   color: var(--mc-primary);
+}
+
+.month-btn:disabled,
+.month-btn:disabled:hover {
+  color: #C4C9D2;
+  cursor: not-allowed;
+  background: transparent;
 }
 
 .month-btn:focus-visible,
