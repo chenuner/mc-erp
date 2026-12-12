@@ -15,14 +15,16 @@ public sealed record ReceiptFilter(List<Guid>? DocumentTypeDictIds = null,
 public sealed record ReceiptListItem(Guid Id, Guid Version, Guid? FileItemId, string? FileName, string? ContentType,
     string? Md5, long? SizeBytes, Guid DocumentTypeDictId,
     Guid Type, Guid? SiteCategoryDictId,
-    DateOnly? ReceiptDate, decimal? Amount, string? CurrencyCode, string? MerchantName,
+    DateOnly? ReceiptDate, decimal? Amount, string? CurrencyCode, decimal? HkdAmount, decimal? ExchangeRate,
+    DateOnly? ExchangeRateDate, string? MerchantName,
     string? InvoiceNumber, string? Remark, string OcrStatus, string? OcrError);
 
 /// <summary>詳情：列表欄位加上 OCR 原文和識別建議。</summary>
 public sealed record ReceiptDetail(Guid Id, Guid Version, Guid? FileItemId, string? FileName, string? ContentType,
     string? Md5, long? SizeBytes, Guid DocumentTypeDictId,
     Guid Type, Guid? SiteCategoryDictId,
-    DateOnly? ReceiptDate, decimal? Amount, string? CurrencyCode, string? MerchantName,
+    DateOnly? ReceiptDate, decimal? Amount, string? CurrencyCode, decimal? HkdAmount, decimal? ExchangeRate,
+    DateOnly? ExchangeRateDate, string? MerchantName,
     string? InvoiceNumber, string? Remark, string OcrStatus, string? OcrError,
     string? OcrText, string? OcrResultJson);
 
@@ -61,7 +63,8 @@ public sealed class ReceiptRepository(ErpDbContext db, IHttpContextAccessor cont
         receipt.FileItem == null ? null : (long?)receipt.FileItem.SizeBytes,
         receipt.DocumentTypeDictId,
         receipt.Type, receipt.SiteCategoryDictId,
-        receipt.ReceiptDate, receipt.Amount, receipt.CurrencyCode, receipt.MerchantName,
+        receipt.ReceiptDate, receipt.Amount, receipt.CurrencyCode, receipt.HkdAmount, receipt.ExchangeRate,
+        receipt.ExchangeRateDate, receipt.MerchantName,
         receipt.InvoiceNumber, receipt.Remark, receipt.OcrStatus, receipt.OcrError));
 
     private IQueryable<ReceiptDetail> ProjectDetail(IQueryable<Receipt> query) => query.Select(receipt => new ReceiptDetail(
@@ -72,7 +75,8 @@ public sealed class ReceiptRepository(ErpDbContext db, IHttpContextAccessor cont
         receipt.FileItem == null ? null : (long?)receipt.FileItem.SizeBytes,
         receipt.DocumentTypeDictId,
         receipt.Type, receipt.SiteCategoryDictId,
-        receipt.ReceiptDate, receipt.Amount, receipt.CurrencyCode, receipt.MerchantName,
+        receipt.ReceiptDate, receipt.Amount, receipt.CurrencyCode, receipt.HkdAmount, receipt.ExchangeRate,
+        receipt.ExchangeRateDate, receipt.MerchantName,
         receipt.InvoiceNumber, receipt.Remark, receipt.OcrStatus, receipt.OcrError,
         receipt.OcrText, receipt.OcrResultJson));
 

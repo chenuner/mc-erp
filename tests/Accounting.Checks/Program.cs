@@ -137,7 +137,7 @@ Check(ReceiptService.SuggestCategory(receipt with { ReceiptType = new OcrField<s
 // 回應只帶票據欄位：新資料存識別建議、可原樣回傳；舊的 Azure 原始 JSON 不回前端；字典名稱由前端按 id 映射
 ReceiptDetail StoredDetail(string json) => new(Guid.NewGuid(), Guid.NewGuid(), null, null, null, null, null,
     Guid.NewGuid(), Guid.NewGuid(), null,
-    new DateOnly(2026, 11, 18), 1234.50m, "HKD", "陳記", "INV-1", "備註", "Succeeded", null,
+    new DateOnly(2026, 11, 18), 1234.50m, "HKD", 1234.50m, 1m, new DateOnly(2026, 11, 18), "陳記", "INV-1", "備註", "Succeeded", null,
     "整段原文", json);
 var storedResponse = ReceiptResponse.From(StoredDetail(JsonSerializer.Serialize(new OcrSuggestion(
     new OcrField<string?>("陳記", 0.93f), new OcrField<DateOnly?>(new DateOnly(2026, 11, 18), 0.91f),
@@ -148,10 +148,11 @@ Check(storedResponse.OcrResult?.ReviewFields.Contains("amount") == true, "Stored
 // 列表回應的型別本身不含 OCR 原文和識別建議：序列化後連 key 都不該出現
 var listedJson = JsonSerializer.Serialize(ReceiptListResponse.From(new ReceiptListItem(Guid.NewGuid(), Guid.NewGuid(),
     null, null, null, null, null, Guid.NewGuid(), Guid.NewGuid(), null,
-    new DateOnly(2026, 11, 18), 1234.50m, "HKD", null, null, null, "Succeeded", null)),
+    new DateOnly(2026, 11, 18), 1234.50m, "HKD", 1234.50m, 1m, new DateOnly(2026, 11, 18), null, null, null, "Succeeded", null)),
     new JsonSerializerOptions(JsonSerializerDefaults.Web));
 Check(!listedJson.Contains("ocrText") && !listedJson.Contains("ocrResult"), "List response has no OCR fields");
 Check(listedJson.Contains("\"ocrStatus\":\"Succeeded\"", StringComparison.Ordinal), "List still carries receipt fields");
+Check(listedJson.Contains("\"hkdAmount\":1234.50", StringComparison.Ordinal), "List carries HKD amount");
 Check(ReceiptResponse.From(StoredDetail("""
 {"apiVersion":"2024-11-30","modelId":"prebuilt-receipt","documents":[]}
 """)).OcrResult == null, "Legacy Azure payload is not returned to the client");

@@ -25,7 +25,7 @@ public sealed record OcrSuggestion(OcrField<string?> MerchantName, OcrField<Date
 }
 
 public sealed class ReceiptService(ReceiptRepository repo, FileService files, SysDictService dicts,
-    IOcrService ocr, ILogger<ReceiptService> logger)
+    IOcrService ocr, ExchangeRateService rates, ILogger<ReceiptService> logger)
 {
     public bool OcrConfigured => ocr.IsConfigured;
 
@@ -160,6 +160,11 @@ public sealed class ReceiptService(ReceiptRepository repo, FileService files, Sy
         receipt.ReceiptDate = request.ReceiptDate;
         receipt.Amount = request.Amount;
         receipt.CurrencyCode = string.IsNullOrEmpty(currency) ? null : currency;
+        // 金額或幣種沒填就留空（待補），不要寫 0；折算失敗也只是留空
+        var hkd = await rates.ResolveAsync(receipt.Amount, receipt.CurrencyCode, receipt.ReceiptDate);
+        receipt.HkdAmount = hkd?.Amount;
+        receipt.ExchangeRate = hkd?.Rate;
+        receipt.ExchangeRateDate = hkd?.RateDate;
         receipt.MerchantName = request.MerchantName?.Trim();
         receipt.InvoiceNumber = request.InvoiceNumber?.Trim();
         receipt.Remark = request.Remark?.Trim();
