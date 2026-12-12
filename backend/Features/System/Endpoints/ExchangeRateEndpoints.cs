@@ -9,7 +9,12 @@ public static class ExchangeRateEndpoints
     {
         group.MapGet("/exchange-rates", ListAsync).RequireAuthorization("admin");
         group.MapPost("/exchange-rates/sync", SyncAsync).RequireAuthorization("admin");
+        group.MapPost("/exchange-rates/backfill", BackfillAsync).RequireAuthorization("admin");
     }
+
+    private static async Task<Ok<BackfillHkdResult>> BackfillAsync(BackfillReceiptHkdRequest request,
+        ExchangeRateService service, CancellationToken cancellationToken)
+        => TypedResults.Ok(await service.BackfillAsync(request.From, request.To, cancellationToken));
 
     private static async Task<Ok<SyncExchangeRatesResult>> SyncAsync(SyncExchangeRatesRequest request,
         ExchangeRateService service, CancellationToken cancellationToken)

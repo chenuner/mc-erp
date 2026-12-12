@@ -647,6 +647,46 @@ internal static class IntegrationChecks
                 enableMaterial.EnsureSuccessStatusCode();
             using (var deleteDictOne = await client.DeleteAsync($"system/dicts/{dictOneId}")) deleteDictOne.EnsureSuccessStatusCode();
             using (var deleteDictTwo = await client.DeleteAsync($"system/dicts/{dictTwoId}")) deleteDictTwo.EnsureSuccessStatusCode();
+            // 匯率回填：先種一筆 CNY 匯率，再插一張「有金額但沒有港元金額」的票據，
+            // 回填後必須寫入港元金額、用的匯率與匯率日，但不得改動 Version（回填不是使用者保存）
+            var rateDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1));
+            var pendingReceiptId = Guid.NewGuid();
+            var pendingReceiptVersion = Guid.NewGuid();
+            await using (var seed = new NpgsqlConnection(isolatedConnection))
+            {
+                await seed.OpenAsync();
+                await using var rate = new NpgsqlCommand(
+                    """
+                    INSERT INTO sys_exchange_rates ("Id", "CurrencyCode", "RateDate", "RateToHkd", "Source", "FetchedAt")
+                    VALUES (@id, 'CNY', @date, 1.17, 'ECB', now())
+                    ON CONFLICT ("CurrencyCode", "RateDate") DO NOTHING
+                    """, seed);
+                rate.Parameters.AddWithValue("id", Guid.NewGuid());
+                rate.Parameters.AddWithValue("date", rateDate);
+                await rate.ExecuteNonQueryAsync();
+                await using var receipt = new NpgsqlCommand(
+                    """
+                    INSERT INTO accounting_receipts ("Id", "Version", "DocumentTypeDictId", "Type", "ReceiptDate",
+                        "Amount", "CurrencyCode", "OcrStatus", "IsDeleted", "CreatedAt", "UpdatedAt")
+                    VALUES (@id, @version, @document, @type, @date, 1000, 'CNY', 'NotStarted', false, now(), now())
+                    """, seed);
+                receipt.Parameters.AddWithValue("id", pendingReceiptId);
+                receipt.Parameters.AddWithValue("version", pendingReceiptVersion);
+                receipt.Parameters.AddWithValue("document", documentId);
+                receipt.Parameters.AddWithValue("type", pendingId);
+                receipt.Parameters.AddWithValue("date", rateDate);
+                await receipt.ExecuteNonQueryAsync();
+            }
+            var backfilled = await Post("system/exchange-rates/backfill", new { });
+            Check(backfilled.GetProperty("updated").GetInt32() >= 1, "backfill converts pending receipt");
+            var converted = await Get($"accounting/receipts/{pendingReceiptId}");
+            Check(converted.GetProperty("hkdAmount").GetDecimal() == 1170.00m, "backfill writes HKD amount");
+            Check(converted.GetProperty("exchangeRate").GetDecimal() == 1.17m, "backfill stores applied rate");
+            Check(converted.GetProperty("exchangeRateDate").GetString() == rateDate.ToString("yyyy-MM-dd"),
+                "backfill stores rate date");
+            Check(converted.GetProperty("version").GetGuid() == pendingReceiptVersion, "backfill keeps version");
+            var backfilledAgain = await Post("system/exchange-rates/backfill", new { });
+            Check(backfilledAgain.GetProperty("updated").GetInt32() == 0, "second backfill has nothing to do");
             // 多層結構：<上級>.<流水> 識別碼、自引用禁止、有下級不能刪
             var siteGroup = (await Post("system/dict-groups", new { name = "Hierarchy Check" })).GetProperty("code").GetString()!;
             var barn = await Post("system/dicts", new { groupName = siteGroup, label = "1" });
@@ -873,6 +913,10 @@ internal static class IntegrationChecks
             using (var deniedSave = await client.PutAsJsonAsync("system/settings",
                        new { values = new Dictionary<string, string?> { ["CompanyNameZh"] = "hijack" } }))
                 Check(deniedSave.StatusCode == HttpStatusCode.Forbidden, "non-admin cannot save settings");
+            using (var deniedRates = await client.GetAsync("system/exchange-rates"))
+                Check(deniedRates.StatusCode == HttpStatusCode.Forbidden, "non-admin cannot read exchange rates");
+            using (var deniedBackfill = await client.PostAsJsonAsync("system/exchange-rates/backfill", new { }))
+                Check(deniedBackfill.StatusCode == HttpStatusCode.Forbidden, "non-admin cannot backfill receipts");
         }
         finally
         {

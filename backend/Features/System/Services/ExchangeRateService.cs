@@ -98,6 +98,33 @@ public sealed class ExchangeRateService(ExchangeRateRepository repo, Frankfurter
         return new SyncExchangeRatesResult(stored, skipped, failedDays);
     }
 
+    /// <summary>
+    /// 回填「有金額但沒有港元金額」的歷史票據；匯率沿用同一套「先本地、後 Frankfurter」的規則。
+    /// 一張失敗只影響那一張，不中斷整批。
+    /// </summary>
+    public async Task<BackfillHkdResult> BackfillAsync(DateOnly? from, DateOnly? to, CancellationToken ct = default)
+    {
+        var pending = await repo.PendingReceiptsAsync(from, to);
+        if (pending.Count == 20000) logger.LogWarning("回填一次最多 20000 張，請分批指定日期");
+        var updated = 0;
+        var failed = 0;
+        foreach (var receipt in pending)
+        {
+            var converted = await ResolveAsync(receipt.Amount, receipt.CurrencyCode, receipt.ReceiptDate, ct);
+            if (converted is null)
+            {
+                failed++;
+                continue;
+            }
+            await repo.ApplyConversionAsync(receipt.Id, converted.Amount, converted.Rate, converted.RateDate);
+            updated++;
+        }
+        var stillPending = await repo.PendingCountAsync();
+        logger.LogInformation("Backfill finished: {Updated} updated, {Failed} failed, {StillPending} still pending",
+            updated, failed, stillPending);
+        return new BackfillHkdResult(updated, stillPending, failed);
+    }
+
     public async Task<ExchangeRateListResponse> ListAsync(DateOnly? from, DateOnly? to, string? currency, CancellationToken ct = default)
     {
         var end = to ?? ExchangeRateRules.HkToday(DateTime.UtcNow);
