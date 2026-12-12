@@ -1,6 +1,8 @@
 using System.ClientModel.Primitives;
+using System.Net;
 using System.Text.Json;
 using Azure.AI.DocumentIntelligence;
+using MC.Erp.Common.Infrastructure.ExchangeRates;
 using MC.Erp.Common.Infrastructure.Ocr;
 using MC.Erp.Features.Accounting.Endpoints;
 using MC.Erp.Features.Accounting.Entities;
@@ -196,5 +198,32 @@ Check(ExchangeRateRules.ResolveDate(new DateOnly(2030, 1, 1), new DateTime(2026,
     "Future receipt date falls back to today");
 Check(ExchangeRateRules.IsHkd(" hkd ") && !ExchangeRateRules.IsHkd("cny") && !ExchangeRateRules.IsHkd(null), "HKD detection");
 Throws(() => ExchangeRateRules.FromApiRate(0m), "zero API rate rejected");
+// Frankfurter（ECB）回應解析
+var quotes = FrankfurterClient.Parse("""
+[{"date":"2026-12-11","base":"HKD","quote":"CNY","rate":0.91057},
+ {"date":"2026-12-11","base":"HKD","quote":"USD","rate":0.12828}]
+""");
+Check(quotes.Count == 2 && quotes[0].Currency == "CNY" && quotes[0].Date == new DateOnly(2026, 12, 11), "quote rows parsed");
+Check(quotes[1].Rate == 0.12828m, "raw API rate kept");
+Check(FrankfurterClient.Parse("[]").Count == 0, "empty array parses");
+Check(FrankfurterClient.Parse("""
+[{"date":"2026-12-11","base":"HKD","quote":"CNY","rate":0}]
+""").Count == 0, "non-positive rate dropped");
+using (var failing = new HttpClient(new StubHandler(HttpStatusCode.InternalServerError))
+    { BaseAddress = new Uri(FrankfurterClient.BaseAddress) })
+{
+    try
+    {
+        await new FrankfurterClient(failing).GetDayAsync(["USD"], new DateOnly(2026, 12, 11));
+        throw new InvalidOperationException("HTTP 500 must surface as HttpRequestException");
+    }
+    catch (HttpRequestException) { checks++; }
+}
 Console.WriteLine($"PASS: {checks} accounting checks (no Azure calls)");
 if (args.Contains("--integration")) await IntegrationChecks.RunAsync();
+
+sealed class StubHandler(HttpStatusCode status) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        => Task.FromResult(new HttpResponseMessage(status));
+}

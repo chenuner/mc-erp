@@ -3,6 +3,7 @@ using MC.Erp.Common;
 using MC.Erp.Common.Errors;
 using MC.Erp.Common.Http;
 using MC.Erp.Common.Security;
+using MC.Erp.Common.Infrastructure.ExchangeRates;
 using MC.Erp.Common.Infrastructure.Holidays;
 using MC.Erp.Common.Infrastructure.Ocr;
 using MC.Erp.Features.Accounting.Endpoints;
@@ -165,6 +166,13 @@ builder.Services.AddHttpClient<PublicHolidayClient>(client =>
 {
     client.BaseAddress = new Uri("https://www.1823.gov.hk/common/");
     client.Timeout = TimeSpan.FromSeconds(15);
+});
+
+// 匯率：Frankfurter（ECB）免費公開源沒有 SLA，10 秒就當失敗，不能拖住票據保存
+builder.Services.AddHttpClient<FrankfurterClient>(client =>
+{
+    client.BaseAddress = new Uri(FrankfurterClient.BaseAddress);
+    client.Timeout = TimeSpan.FromSeconds(10);
 });
 
 // 健康檢查
