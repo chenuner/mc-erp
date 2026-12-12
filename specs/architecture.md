@@ -84,6 +84,7 @@ backend/
 │   ├── Files/                  # 上傳上限（UploadLimits）+ 圖片檔頭判定（ImageContent）
 │   ├── Infrastructure/Ocr/     # IOcrService / 共用 Document Intelligence client / 考勤卡解析
 │   ├── Infrastructure/Holidays/ # PublicHolidayClient（1823 ical 下載 + 解析，覆蓋 2025–2027）
+│   ├── Infrastructure/ExchangeRates/ # FrankfurterClient（ECB 匯率 API v2，每日 JSON）
 │   ├── Security/               # JWT / 密碼哈希 / 當前用戶上下文
 │   └── SeedData.cs             # 啟動時遷移 + 初始管理員
 ├── Features/                   # 業務模組
@@ -112,10 +113,10 @@ backend/
 │   │   ├── Services/           # IFileStorage / LocalFileStorage / FileService
 │   │   └── Entities/           # FileItem
 │   └── System/
-│       ├── Endpoints/          # 字典分組 + 字典項 CRUD / 假期日曆（含 1823 同步）/ 共用設定（raw / effective / PUT）
-│       ├── Services/           # SysDictGroupService / SysDictService / HolidayCalendarService / HolidayRules / SystemSettingService / SettingDefinitions / SystemSettingLogic
-│       ├── Entities/           # SysDictGroup / SysDict（SysDict.ParentId 做分組內的層級，只建導航不建 FK）/ Holiday / SystemSetting
-│       └── Repositories/       # ISysDictGroupRepository / ISysDictRepository + 實現
+│       ├── Endpoints/          # 字典分組 + 字典項 CRUD / 假期日曆（含 1823 同步）/ 共用設定（raw / effective / PUT）/ 匯率（列表 + 同步 + 回填）
+│       ├── Services/           # SysDictGroupService / SysDictService / HolidayCalendarService / HolidayRules / SystemSettingService / SettingDefinitions / SystemSettingLogic / ExchangeRateService（折算 / 同步 / 回填）/ ExchangeRateRules
+│       ├── Entities/           # SysDictGroup / SysDict（SysDict.ParentId 做分組內的層級，只建導航不建 FK）/ Holiday / SystemSetting / ExchangeRate（sys_exchange_rates）
+│       └── Repositories/       # ISysDictGroupRepository / ISysDictRepository + 實現 / ExchangeRateRepository（含票據待補查詢與回填寫入）
 └── Data/
     └── ErpDbContext.cs         # 單一 DbContext，所有實體在這裡註冊
 
@@ -123,7 +124,7 @@ frontend/
 ├── src/
 │   ├── api/                    # API 調用（Axios 封裝）
 │   ├── components/             # 通用組件（DictTreeSelect / ImageCropDialog / PhotoThumb / SettingAssetUpload…）
-│   ├── views/                  # 頁面（system/SystemSettingsView 共用設定等）
+│   ├── views/                  # 頁面（system/SystemSettingsView 共用設定、system/ExchangeRatesView 匯率管理）
 │   ├── stores/                 # Pinia stores
 │   ├── router/                 # 路由
 │   ├── utils/                  # 工具函數（dicts.ts / cropImage.ts / imageCompress.ts / receiptDetect.ts / variationOrderPrint.ts / documentSettings.ts）
@@ -153,6 +154,8 @@ frontend/
 - 變更單據字典：分組 `AccountingVariationOrder`（變更單據照片）+ 項目 `photo`；檔案類別只允許 Admin，與 `Accounting` 同級。
 - 共用設定：單表 `sys_settings`。`Key` varchar(120) PK、`Label` varchar(100) null、`GroupCode` varchar(40) 必填、`Value` text null、`CreatedAt` / `UpdatedAt`；不繼承 `AuditableEntity`、不軟刪除、無 FK。只有 8 個 key，新增設定只加行不改表；圖片 key 存 `storage_files` 的 id（檔案分組 `SystemDocumentAsset`）。
 - 共用設定字典：分組 `SystemDocumentAsset`（系統文件資產，排序 6）+ 項目 `logo` / `signature` / `chop`；SeedData 只建缺項，不改既有項；檔案只允許 Admin，與 `Accounting` 同級。
+- 匯率：單表 `sys_exchange_rates`。`CurrencyCode` varchar(3) 必填（ISO 三碼，大寫）、`RateDate` 必填、`RateToHkd` decimal(18,8)（**1 單位外幣 = 幾多 HKD**）、`Source` varchar(20)（`ECB`）、`FetchedAt`；唯一索引 `(CurrencyCode, RateDate)`；不繼承 `AuditableEntity`、不軟刪除、無 FK。
+- 會計票據的港元折算：`accounting_receipts` 加 `HkdAmount` decimal(18,2) null、`ExchangeRate` decimal(18,8) null、`ExchangeRateDate` null。三欄只由後端折算／回填寫入，前端不讀；回填走 `ExecuteUpdateAsync` 所以不改 `Version`。
 
 ---
 

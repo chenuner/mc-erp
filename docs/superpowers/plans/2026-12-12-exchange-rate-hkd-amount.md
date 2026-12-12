@@ -8,7 +8,7 @@
 
 **Tech Stack:** .NET 10 / C# 14 / EF Core + Npgsql / Minimal API + TypedResults / Vue 3 + Element Plus + axios / `dotnet run` 型 Checks（無測試框架）。
 
-**Spec:** [docs/superpowers/specs/2026-12-12-exchange-rate-hkd-amount-design.md](docs/superpowers/specs/2026-12-12-exchange-rate-hkd-amount-design.md)（實作前先讀第 5、6、7、11 節）
+**Spec:** [../specs/2026-12-12-exchange-rate-hkd-amount-design.md](../specs/2026-12-12-exchange-rate-hkd-amount-design.md)（實作前先讀第 5、6、7、11 節）
 
 ## Global Constraints
 

@@ -18,6 +18,8 @@
 - `Receipt.SiteCategoryDictId` 引用 `AccountingSiteCategory` 字典（顯示名「地盤分類」），是票據唯一的地盤歸屬，同時決定導出 ZIP 的頂層目錄；考勤的打卡明細也用同一份名單（`AttendanceRecord.SiteDictId`），**會計與考勤共用一個地盤分組**，不再各自維護。
 - `DocumentTypeDictId` 引用 `AccountingDocumentType`（receipt / invoice）。支出分類由 `Receipt.Type` 持有（`Accounting` 字典），沒有原圖也可保存；有原圖時同步寫入 `FileItem.Type`，供文件模組按分類展示。
 - 金額 decimal(18,2)，票據日期 DateOnly；發票金額取 InvoiceTotal，不取可能含歷史欠款的 AmountDue，也不自動視為已付款。
+- **金額一律另存港元**：保存票據時後端自動折算，`HkdAmount` / `ExchangeRate` / `ExchangeRateDate` 三欄隨票據保存。HKD 票據直接 `HkdAmount = Amount`、`ExchangeRate = 1`；其他幣種先查本地 `sys_exchange_rates`（7 天內可用），不夠新才打 Frankfurter（ECB）。匯率取「香港時間票據日或之前最近的交易日」，週末／假日沿用前一交易日，`ExchangeRateDate` 存實際交易日。
+- 折算失敗（斷網、幣種查不到）**不擋保存**：三欄留空、後端記 Warning；到「系統設置 → 基礎數據 → 匯率管理」按「回填歷史票據」補齊。待補的定義是「有金額、有幣種，但 `HkdAmount` 為空」；回填不改 `Version`，不會讓別人手上的票據版本失效。
 - 分類的停用與層級規則（上級停用→下級不可選、篩選含下級）見 [system-dict.md](system-dict.md)。
 
 ---

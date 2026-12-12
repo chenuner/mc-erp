@@ -31,7 +31,8 @@
 | System | 系統字典：分組管理 + 字典項 CRUD，字典值自動編號、可調整排序；**字典項支援上級（`ParentId`）**，同分組內多層（地盤「牛房 → 一樓 / 二樓」），識別碼按層級自動編成 1、1.1、1.1.1，換上級自動重新編號；上級停用時下級一併不可選（`EnsureEnabledAsync`，歷史資料不受影響）；接口不重複返回字典名稱，前端按 id 映射（`dictText()`） | ✅ 可用（字典頁樹形顯示；會計票據、考勤地盤／職位、文件庫類別、字典上級一律用樹形下拉 `DictTreeSelect`） | `SysDictGroupService` / `SysDictService` / `frontend/src/utils/dicts.ts` / `frontend/src/components/DictTreeSelect.vue` |
 | System | 假期日曆：`attendance_holidays` + `attendance_holiday_settings`，1823 ical 同步（先抓成功才把舊記錄標成已刪除）、逐年維護、可改日期／名稱、逐天開關、選冬節或聖誕節（選擇持久化）；法定＝勞工假，未開啟的公眾假日不補打卡明細；入口「系統設置 → 基礎數據 → 假期日曆」（僅 Admin） | ✅ 可用 | `HolidayCalendarService` / `HolidayRules` / `POST /api/system/holidays/sync` / `GET,PUT /api/system/holidays/settings` / `frontend/src/views/system/HolidayCalendarView.vue` |
 | System | 共用設定：單表 `sys_settings` 8 個 key（公司中英文名、Logo、簽名圖、公司章、VO 上款／簽名區英文名／底部標籤）；`GET /api/system/settings` 回 raw、`GET /api/system/settings/effective` 文字補預設（圖片不補，設定頁與列印頁都用）、`PUT /api/system/settings` 只改有帶的 key；圖片存 `SystemDocumentAsset` 檔案 id，換圖清舊檔；入口「系統設置 → 基礎數據 → 共用設定」（僅 Admin） | ✅ 可用 | `SystemSettingService` / `/system/basis/settings` / `/api/system/settings` |
-| 前端 | 登入、工作台、考勤、會計、文件、字典、用戶、假期日曆、共用設定頁 | ✅ 可用 | `frontend/src/views` |
+| System | 匯率管理：單表 `sys_exchange_rates`（1 外幣 = X HKD，唯一索引幣別+日期），Frankfurter（ECB）每日匯率；票據保存時自動折算港元（HKD 直接 1:1，其他幣種先查本地 7 天內、不夠新才打 API，取票據日或之前最近交易日）；`GET /api/system/exchange-rates`（只讀列表，帶待補張數與最後同步時間）、`POST /api/system/exchange-rates/sync`（補指定區間，只補缺不覆蓋）、`POST /api/system/exchange-rates/backfill`（回填有金額但沒港元金額的舊票據，不改 `Version`）；入口「系統設置 → 基礎數據 → 匯率管理」（僅 Admin）。折換失敗不擋票據保存，三欄留空待回填 | ✅ 可用 | `ExchangeRateService` / `ExchangeRateRepository` / `Common/Infrastructure/ExchangeRates/FrankfurterClient` / `frontend/src/views/system/ExchangeRatesView.vue` |
+| 前端 | 登入、工作台、考勤、會計、文件、字典、用戶、假期日曆、共用設定、匯率管理頁 | ✅ 可用 | `frontend/src/views` |
 
 ---
 
