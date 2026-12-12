@@ -46,8 +46,19 @@ namespace MC.Erp.Migrations
                     b.Property<Guid>("DocumentTypeDictId")
                         .HasColumnType("uuid");
 
+                    b.Property<decimal?>("ExchangeRate")
+                        .HasPrecision(18, 8)
+                        .HasColumnType("numeric(18,8)");
+
+                    b.Property<DateOnly?>("ExchangeRateDate")
+                        .HasColumnType("date");
+
                     b.Property<Guid?>("FileItemId")
                         .HasColumnType("uuid");
+
+                    b.Property<decimal?>("HkdAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
 
                     b.Property<string>("InvoiceNumber")
                         .HasMaxLength(100)
@@ -606,6 +617,40 @@ namespace MC.Erp.Migrations
                     b.HasIndex("Type");
 
                     b.ToTable("storage_files", (string)null);
+                });
+
+            modelBuilder.Entity("MC.Erp.Features.System.Entities.ExchangeRate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)");
+
+                    b.Property<DateTime>("FetchedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("RateDate")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("RateToHkd")
+                        .HasPrecision(18, 8)
+                        .HasColumnType("numeric(18,8)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CurrencyCode", "RateDate")
+                        .IsUnique();
+
+                    b.ToTable("sys_exchange_rates", (string)null);
                 });
 
             modelBuilder.Entity("MC.Erp.Features.System.Entities.Holiday", b =>

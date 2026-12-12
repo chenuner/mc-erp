@@ -30,6 +30,7 @@ public sealed class ErpDbContext(DbContextOptions<ErpDbContext> options) : DbCon
     public DbSet<Holiday> Holidays => Set<Holiday>();
     public DbSet<HolidaySetting> HolidaySettings => Set<HolidaySetting>();
     public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
+    public DbSet<ExchangeRate> ExchangeRates => Set<ExchangeRate>();
 
     // Storage
     public DbSet<FileItem> FileItems => Set<FileItem>();
@@ -47,6 +48,8 @@ public sealed class ErpDbContext(DbContextOptions<ErpDbContext> options) : DbCon
             // 欄位仍留在模型上（繼承自 AuditableEntity），但永遠是 false，不參與任何查詢。
             entity.Property(receipt => receipt.Amount).HasPrecision(18, 2);
             entity.Property(receipt => receipt.CurrencyCode).HasMaxLength(3);
+            entity.Property(receipt => receipt.HkdAmount).HasPrecision(18, 2);
+            entity.Property(receipt => receipt.ExchangeRate).HasPrecision(18, 8);
             entity.Property(receipt => receipt.MerchantName).HasMaxLength(255);
             entity.Property(receipt => receipt.InvoiceNumber).HasMaxLength(100);
             entity.Property(receipt => receipt.Remark).HasMaxLength(255);
@@ -282,6 +285,16 @@ public sealed class ErpDbContext(DbContextOptions<ErpDbContext> options) : DbCon
             e.ToTable("attendance_holiday_settings");
             e.HasKey(setting => setting.Year);
             e.Property(setting => setting.Year).ValueGeneratedNever();
+        });
+
+        // System 模塊：每日匯率（1 單位外幣兌多少 HKD）；只追加，同一幣種同一日唯一
+        modelBuilder.Entity<ExchangeRate>(e =>
+        {
+            e.ToTable("sys_exchange_rates");
+            e.Property(r => r.CurrencyCode).HasMaxLength(3).IsRequired();
+            e.Property(r => r.RateToHkd).HasPrecision(18, 8);
+            e.Property(r => r.Source).HasMaxLength(20).IsRequired();
+            e.HasIndex(r => new { r.CurrencyCode, r.RateDate }).IsUnique();
         });
 
         // Storage 模塊

@@ -25,6 +25,11 @@ public sealed class Receipt : AuditableEntity
     public DateOnly? ReceiptDate { get; set; }
     public decimal? Amount { get; set; }
     public string? CurrencyCode { get; set; }
+
+    /// <summary>港元折算結果：金額或幣種未填、或匯率抓不到時留空，之後由回填補上。</summary>
+    public decimal? HkdAmount { get; set; }
+    public decimal? ExchangeRate { get; set; }
+    public DateOnly? ExchangeRateDate { get; set; }
     public string? MerchantName { get; set; }
     public string? InvoiceNumber { get; set; }
     public string? Remark { get; set; }
