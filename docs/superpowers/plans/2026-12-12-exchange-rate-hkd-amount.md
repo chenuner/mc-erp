@@ -54,7 +54,7 @@
 
 ```csharp
 // 港元折算純規則
-Check(ExchangeRateRules.FromApiRate(0.8529m) == 1.17247025m, "API rate inverted to HKD per unit");
+Check(ExchangeRateRules.FromApiRate(0.8529m) == 1.17247040m, "API rate inverted to HKD per unit");
 Check(ExchangeRateRules.ToHkd(1000m, 1.17247025m) == 1172.47m, "CNY amount converted to HKD");
 Check(ExchangeRateRules.ToHkd(1m, 1.005m) == 1.00m, "Midpoint rounds to even (1.005 -> 1.00)");
 Check(ExchangeRateRules.ToHkd(1m, 1.015m) == 1.02m, "Midpoint rounds to even (1.015 -> 1.02)");
@@ -646,3 +646,4 @@ git commit -m "docs: document HKD conversion and exchange rate page" -- specs/st
 | 回填補齊 + 待補張數正確 | Task 8 整合檢查 |
 | `check.ps1` 全綠、migration 時間戳 > `20261211171833` | Task 3 Step 4 + Task 10 Step 2 |
 | 會計收據頁面零變化 | 未改任何 `views/accounting/*`；`HkdAmount` 三欄只在 API 回應多帶，前端不讀 |
+

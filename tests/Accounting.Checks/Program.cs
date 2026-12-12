@@ -181,5 +181,20 @@ Check(SystemSettingLogic.ResolveLabel(null, "公司中文名") == "公司中文�
 Check(SystemSettingLogic.ResolveLabel("自訂", "公司中文名") == "自訂", "db label wins");
 Check(SettingDefinitions.All.Count == 8 && SettingDefinitions.ByKey["LogoFileId"].FileCode == "logo", "8 definitions and logo code");
 Check(SystemSettingLogic.ImageSizeAllowed(4 * 1024 * 1024) && !SystemSettingLogic.ImageSizeAllowed(4 * 1024 * 1024 + 1), "image limit is 4MB");
+// 港元折算純規則
+Check(ExchangeRateRules.FromApiRate(0.8529m) == 1.17247040m, "API rate inverted to HKD per unit");
+Check(ExchangeRateRules.ToHkd(1000m, 1.17247025m) == 1172.47m, "CNY amount converted to HKD");
+Check(ExchangeRateRules.ToHkd(1m, 1.005m) == 1.00m, "Midpoint rounds to even (1.005 -> 1.00)");
+Check(ExchangeRateRules.ToHkd(1m, 1.015m) == 1.02m, "Midpoint rounds to even (1.015 -> 1.02)");
+Check(ExchangeRateRules.IsUsable(new DateOnly(2026, 12, 12), new DateOnly(2026, 12, 12)), "Same-day rate usable");
+Check(ExchangeRateRules.IsUsable(new DateOnly(2026, 12, 12), new DateOnly(2026, 12, 5)), "7 days old still usable");
+Check(!ExchangeRateRules.IsUsable(new DateOnly(2026, 12, 12), new DateOnly(2026, 12, 4)), "8 days old is stale");
+Check(!ExchangeRateRules.IsUsable(new DateOnly(2026, 12, 12), new DateOnly(2026, 12, 13)), "Future rate rejected");
+Check(ExchangeRateRules.ResolveDate(null, new DateTime(2026, 12, 12, 15, 0, 0, DateTimeKind.Utc)) == new DateOnly(2026, 12, 12), "HK date same day before 16:00 UTC");
+Check(ExchangeRateRules.ResolveDate(null, new DateTime(2026, 12, 12, 17, 0, 0, DateTimeKind.Utc)) == new DateOnly(2026, 12, 13), "HK date rolls over after 16:00 UTC");
+Check(ExchangeRateRules.ResolveDate(new DateOnly(2030, 1, 1), new DateTime(2026, 12, 12, 0, 0, 0, DateTimeKind.Utc)) == new DateOnly(2026, 12, 12),
+    "Future receipt date falls back to today");
+Check(ExchangeRateRules.IsHkd(" hkd ") && !ExchangeRateRules.IsHkd("cny") && !ExchangeRateRules.IsHkd(null), "HKD detection");
+Throws(() => ExchangeRateRules.FromApiRate(0m), "zero API rate rejected");
 Console.WriteLine($"PASS: {checks} accounting checks (no Azure calls)");
 if (args.Contains("--integration")) await IntegrationChecks.RunAsync();
