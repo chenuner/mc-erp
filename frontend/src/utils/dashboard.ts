@@ -106,16 +106,42 @@ export function formatChange(current: number, previous: number | null): string {
   return `${change > 0 ? '+' : ''}${change.toFixed(1)}%`
 }
 
+const isUnspecified = (item: SiteSpend) => item.dictId === null || item.dictId === undefined
+
 /** 地盤排行：金額降序、「未指定」固定最後、零支出的不列。 */
 export function topSites(sites: SiteSpend[], max = 10): SiteSpend[] {
-  return sites
+  const ordered = sites
     .filter((item) => item.totalHkd > 0)
-    .sort((a, b) => {
-      if ((a.dictId == null) !== (b.dictId == null)) return a.dictId == null ? 1 : -1
-      return b.totalHkd - a.totalHkd
-    })
-    .slice(0, max)
+    .sort((a, b) => b.totalHkd - a.totalHkd)
+  const named = ordered.filter((item) => !isUnspecified(item))
+  const unspecified = ordered.filter((item) => isUnspecified(item))
+  return [...named.slice(0, max - unspecified.length), ...unspecified].slice(0, max)
 }
+
+/**
+ * 地盤圖表用量：最多 10 條，超出部分合併成「其他（N 個地盤）」放最後；
+ * 有「未指定」時永遠壓在最後，保留下方圖表一眼看到哪個地盤最花錢。
+ */
+export function mergeTopSites(sites: SiteSpend[], max = 10): SiteSpend[] {
+  const ranked = sites.filter((item) => item.totalHkd > 0)
+  if (ranked.length <= max) return topSites(ranked, max)
+  const unspecified = ranked.find(isUnspecified)
+  const named = ranked.filter((item) => !isUnspecified(item)).sort((a, b) => b.totalHkd - a.totalHkd)
+  const head = named.slice(0, max - 1)
+  const rest = named.slice(max - 1)
+  if (rest.length) {
+    head.push({
+      dictId: 'other',
+      name: `其他（${rest.length} 個地盤）`,
+      totalHkd: rest.reduce((sum, item) => sum + item.totalHkd, 0),
+      count: rest.reduce((sum, item) => sum + item.count, 0),
+    })
+  }
+  return unspecified ? [...head, unspecified] : head
+}
+
+/** 日曆表頭，週日起算。 */
+export const weekdays = ['日', '一', '二', '三', '四', '五', '六'] as const
 
 /** 金額千分位 + 2 位小數，不走瀏覽器 locale。 */
 export function formatHkd(amount: number): string {

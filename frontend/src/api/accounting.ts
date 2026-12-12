@@ -123,6 +123,27 @@ export async function exportReceiptImages(query: ReceiptQuery): Promise<Blob> {
   return await request.get('/accounting/receipts/export', { params: query, responseType: 'blob', timeout: 300000 }) as unknown as Blob
 }
 
+/** 工作台支出儀表盤：平均到每一天的金額、分類排行等，全部換算成港元。 */
+export interface SpendingStatsDto {
+  month: string
+  monthStart: string
+  monthEnd: string
+  totalHkd: number
+  receiptCount: number
+  pendingRateCount: number
+  /** 上月沒有任何票據時為 null（前端顯示 —，不要拿來算環比）。 */
+  previousMonthTotalHkd: number | null
+  daily: { date: string; totalHkd: number; count: number }[]
+  monthlyTrend: { month: string; totalHkd: number }[]
+  categories: { dictId: string; name: string; totalHkd: number; count: number; share: number }[]
+  sites: { dictId: string | null; name: string; totalHkd: number; count: number }[]
+}
+
+/** 不傳 month 時後端按香港今天的月份回傳。 */
+export async function getSpendingStats(month?: string): Promise<SpendingStatsDto> {
+  return await request.get('/accounting/stats/spending', { params: month ? { month } : {} }) as SpendingStatsDto
+}
+
 export function downloadBlob(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')

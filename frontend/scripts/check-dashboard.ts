@@ -10,9 +10,11 @@ import {
   formatChange,
   formatHkd,
   mergeTopCategories,
+  mergeTopSites,
   monthLabel,
   monthRange,
   topSites,
+  weekdays,
 } from '../src/utils/dashboard.ts'
 
 let checks = 0
@@ -70,5 +72,25 @@ check(topSites([{ dictId: 'a', name: 'A', totalHkd: 0, count: 0 }]).length === 0
 
 check(formatHkd(1234.5) === '1,234.50' && formatHkd(0) === '0.00', 'hkd formatting')
 check(formatHkd(-9876.54) === '-9,876.54', 'negative hkd formatting')
+
+// 未指定金額小：正常按金額排序（不因未指定就優先）
+const smallUnspecified = [
+  { dictId: null, name: '未指定', totalHkd: 1, count: 1 },
+  { dictId: 'a', name: 'A', totalHkd: 900, count: 1 },
+]
+check(topSites(smallUnspecified).map((item) => item.name).join() === 'A,未指定', 'site ranking by amount')
+
+// 未指定金額比所有人都高也要壓在最後（不參與前 9 名，擠進合併桶）
+const bigUnspecified = [
+  { dictId: null, name: '未指定', totalHkd: 9999, count: 1 },
+  ...Array.from({ length: 12 }, (_, i) => ({ dictId: `s${i}`, name: `S${i}`, totalHkd: 100 + i, count: 1 })),
+]
+const ranked = mergeTopSites(bigUnspecified)
+check(ranked.length === 11, 'site merge keeps 9 + other + unspecified')
+check(ranked[ranked.length - 1].name === '未指定', 'unspecified pinned last after merge')
+check(ranked[9].dictId === 'other' && ranked[9].name === '其他（3 個地盤）', 'site other label')
+check(ranked[9].totalHkd === 100 + 101 + 102, 'site other aggregates the rest')
+check(mergeTopSites([{ dictId: 'a', name: 'A', totalHkd: 1, count: 1 }]).length === 1, 'site merge passthrough')
+check(weekdays.join('') === '日一二三四五六', 'weekday header starts on sunday')
 
 console.log(`PASS: ${checks} dashboard checks`)
